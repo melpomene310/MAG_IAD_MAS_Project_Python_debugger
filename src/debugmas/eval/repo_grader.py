@@ -19,7 +19,7 @@ class Grade:
 
 def _harbor(task: PreparedRepo, container: Container) -> Grade:
     assert task.tests_dir is not None
-    container.checked("mkdir", "-p", "/tests", repo=False)
+    container.checked("mkdir", "-p", "/tests", "/logs/verifier", repo=False)
     container.copy_in(f"{task.tests_dir}/.", "/tests/")
     result = bounded_check(container, ("bash", "/tests/test.sh"), None, task.spec.check_timeout_s)
     reward = (container.read_output("/logs/verifier/reward.txt") or "").strip()

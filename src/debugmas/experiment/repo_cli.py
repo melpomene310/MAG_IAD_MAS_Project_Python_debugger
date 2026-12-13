@@ -28,6 +28,7 @@ def add_run_options(parser, *, final: bool) -> None:
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--live", action="store_true")
     if not final:
+        mode.add_argument("--local-model", metavar="OLLAMA_ID")
         parser.add_argument("--config", required=True)
         parser.add_argument(
             "--solvers", nargs="+", choices=MATRIX, default=["workflow", "single_agent"]
@@ -54,8 +55,11 @@ def run_command(args, *, final: bool) -> int:
                 )
             )
             return 0 if all(check["validated"] for check in checks) else 1
-        if not (args.run_tag and args.max_usd is not None):
-            raise ValueError("Provide --run-tag and --max-usd for a live run.")
+        local_model = getattr(args, "local_model", None)
+        if not args.run_tag or (not local_model and args.max_usd is None):
+            raise ValueError("Provide --run-tag and specify --max-usd for a paid run.")
+        if local_model and args.max_usd is not None:
+            raise ValueError("Local Ollama runs do not use --max-usd.")
         out = run(
             tasks,
             args.manifest,
@@ -66,6 +70,7 @@ def run_command(args, *, final: bool) -> int:
             solvers=MATRIX if final else tuple(dict.fromkeys(args.solvers)),
             repeats=args.repeats,
             resume_from=args.resume_from,
+            local_model=local_model,
         )
         print(f"Results: {out}")
         return 2 if (out / "stop_reason.txt").exists() else 0

@@ -49,6 +49,31 @@ class Runtime:
         tools: tuple[str, ...],
         max_calls: int,
         token_limit: int | None = None,
+        time_limit_s: float | None = None,
+        history: list[dict[str, Any]] | None = None,
+    ) -> AgentResponse:
+        with self.budget.time_box(time_limit_s):
+            return self._run(
+                role=role,
+                prompt=prompt,
+                instruction=instruction,
+                workspace=workspace,
+                tools=tools,
+                max_calls=max_calls,
+                token_limit=token_limit,
+                history=history,
+            )
+
+    def _run(
+        self,
+        *,
+        role: str,
+        prompt: str,
+        instruction: str,
+        workspace: RepoWorkspace,
+        tools: tuple[str, ...],
+        max_calls: int,
+        token_limit: int | None = None,
         history: list[dict[str, Any]] | None = None,
     ) -> AgentResponse:
         messages = [{"role": "system", "content": prompt}]

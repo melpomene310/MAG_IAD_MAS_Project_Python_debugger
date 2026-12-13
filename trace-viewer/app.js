@@ -7,6 +7,10 @@ const descriptions = {
   workflow: "Fixed workflow: proposal, full test verification, and retry when needed.",
   single_agent: "Autonomous agent: model decisions interleaved with tool calls and submissions.",
   mas_sequential: "Sequential MAS: researcher, fixer, and checker hand work between roles.",
+  mas_blackboard: "Blackboard MAS: a coordinator routes specialists using shared evidence.",
+  mas_blackboard_no_reserve: "Blackboard MAS with the repair reserve disabled.",
+  mas_debate: "Debate MAS: independent candidates, cross-review, and an arbiter.",
+  mas_debate_self_review: "Debate MAS with self-review and the same candidate protocol.",
 };
 
 function text(value, fallback = "—") {
@@ -23,19 +27,25 @@ function parseLines(raw, sourceName) {
   });
   if (!events.length) return null;
   const runId = events.find((event) => event.run_id)?.run_id || sourceName;
-  const solver = events.find((event) => event.solver)?.solver || "unknown";
+  const solvers = new Set(events.map((event) => event.solver).filter(Boolean));
+  const solver = solvers.size > 1 ? "mixed" : (solvers.values().next().value || "unknown");
   const tasks = new Map();
   events.forEach((event, originalIndex) => {
     const taskId = event.task_id || "unassigned";
-    if (!tasks.has(taskId)) tasks.set(taskId, []);
-    tasks.get(taskId).push({ ...event, _index: originalIndex });
+    const key = event.trace_version === 1
+      ? JSON.stringify([event.run_id, event.dataset, taskId, event.solver, event.repeat_idx])
+      : taskId;
+    if (!tasks.has(key)) tasks.set(key, []);
+    tasks.get(key).push({ ...event, _index: originalIndex });
   });
-  const taskRows = [...tasks.entries()].map(([id, taskEvents]) => makeTask(id, taskEvents));
+  const taskRows = [...tasks.entries()].map(([key, taskEvents]) => makeTask(key, taskEvents));
   taskRows.sort((a, b) => a.id.localeCompare(b.id));
   return { id: runId, solver, sourceName, events, tasks: taskRows, invalidLines: bad };
 }
 
-function makeTask(id, events) {
+function makeTask(key, events) {
+  const { task_id: id = "unassigned", solver, dataset, repeat_idx: repeat, mode, trace_version } = events[0];
+  const repository = trace_version === 1;
   let phase = 1;
   const outcomes = new Map();
   events.forEach((event) => {
@@ -46,15 +56,19 @@ function makeTask(id, events) {
     }
   });
   const end = [...events].reverse().find((event) => event.event === "task_end");
-  const attempts = events.filter((event) => event.event === "attempt");
+  const attempts = events.filter((event) => event.event === (repository ? "patch_submitted" : "attempt"));
   const accepted = attempts.filter((event) => event.result?.passed_all).length;
   const resultStatus = end?.result?.status;
-  const solved = resultStatus === "solved" || accepted > 0;
-  const status = solved ? "solved" : (resultStatus || "incomplete");
+  const grade = events.findLast((event) => event.event === "grade_result" && event.result?.stage === "final");
+  const solved = repository ? grade?.result?.status === "graded" && grade.result.passed === true : resultStatus === "solved" || accepted > 0;
+  const status = repository
+    ? (solved ? "Passed" : grade?.result?.status === "graded" ? "Failed" : grade?.result?.status || (end ? "Awaiting grade" : "incomplete"))
+    : (solved ? "solved" : (resultStatus || "incomplete"));
+  const pending = repository ? !grade && !solved : status === "incomplete";
   const calls = events.filter((event) => event.event === "llm_call").length;
   const toolCalls = events.filter((event) => event.event === "tool_call").length;
   const usage = end?.usage || sumUsage(events);
-  return { id, events, attempts, accepted, status, solved, calls, toolCalls, usage, outcomes };
+  return { key, id, solver, dataset, repeat, mode, repository, resultStatus, events, attempts, accepted, status, solved, pending, calls, toolCalls, usage, outcomes };
 }
 
 function sumUsage(events) {
@@ -105,10 +119,16 @@ function eventTitle(event) {
 }
 
 function roleName(role) {
-  return ({ researcher: "Researcher", fixer: "Fixer", checker: "Checker", single_agent: "Agent", workflow: "Workflow" })[role] || text(role, "System");
+  return ({
+    researcher: "Researcher", fixer: "Fixer", checker: "Checker",
+    coordinator: "Coordinator", investigator: "Investigator", reproducer: "Reproducer",
+    developer: "Developer", reviewer: "Reviewer", agent_a: "Agent A", agent_b: "Agent B",
+    arbiter: "Arbiter", evaluator: "Evaluator", single_agent: "Agent", workflow: "Workflow",
+  })[role] || text(role, "System");
 }
 
 function eventSummary(event) {
+  if (event.trace_version === 1 && event.event !== "llm_call") return repositorySummary(event);
   if (event.event === "llm_call") {
     const content = event.result?.content;
     const calls = event.result?.tool_calls || [];
@@ -177,14 +197,14 @@ function renderViewer() {
   const run = state.selectedRun; if (!run) return;
   $("#empty-state").hidden = true; $("#viewer").hidden = false;
   const stats = runStats(run); $("#selected-title").textContent = run.id;
-  $("#method-description").textContent = descriptions[run.solver] || `Trace format for solver “${run.solver}”.`;
+  $("#method-description").textContent = run.solver === "mixed" ? "Multiple solver configurations and repeats in this file." : (descriptions[run.solver] || "");
   $("#run-summary").textContent = `${run.sourceName} · ${run.solver}`;
   $("#run-metrics").innerHTML = metric(stats.total, "tasks") + metric(stats.solved, "solved") + metric(stats.totalCalls, "model calls") + metric(stats.totalTools, "tool calls");
   renderTasks();
 }
 
 function metric(value, label) { return `<div class="metric"><b>${formatNumber(value)}</b><span>${label}</span></div>`; }
-function matchesFilter(task) { return (state.filter === "all" || (state.filter === "solved" ? task.solved : !task.solved)) && task.id.toLowerCase().includes(state.search); }
+function matchesFilter(task) { return (state.filter === "all" || (state.filter === "solved" ? task.solved : !task.solved)) && `${task.id} ${task.solver || ""} ${task.dataset || ""}`.toLowerCase().includes(state.search); }
 
 function renderTasks() {
   const list = $("#task-list"); list.replaceChildren(); const tasks = state.selectedRun.tasks.filter(matchesFilter);
@@ -192,19 +212,29 @@ function renderTasks() {
   if (!tasks.length) list.innerHTML = `<p class="empty-lane">No matching tasks.</p>`;
   tasks.forEach((task) => {
     const button = document.createElement("button"); button.type = "button";
-    button.className = `task-button ${task.solved ? "solved" : "failed"} ${state.selectedTask === task ? "selected" : ""}`;
-    button.innerHTML = `<strong>${escapeHtml(task.id)}</strong><small>${task.solved ? "Solved" : escapeHtml(task.status)} · ${task.attempts.length} attempt${task.attempts.length === 1 ? "" : "s"}</small>`;
+    button.className = `task-button ${task.pending ? "pending" : task.solved ? "solved" : "failed"} ${state.selectedTask === task ? "selected" : ""}`;
+    const episode = task.repository ? `<small>${escapeHtml(task.solver)} · repeat ${escapeHtml((task.repeat ?? 0) + 1)}</small>` : "";
+    button.innerHTML = `<strong>${escapeHtml(task.id)}</strong>${episode}<small>${task.solved && !task.repository ? "Solved" : escapeHtml(task.status)} · ${task.attempts.length} attempt${task.attempts.length === 1 ? "" : "s"}</small>`;
     button.addEventListener("click", () => { state.selectedTask = task; renderTasks(); }); list.append(button);
   });
   renderTaskDetail();
 }
 
 function renderTaskDetail() {
+  stopDialoguePlayback();
   const root = $("#task-detail"); const task = state.selectedTask; if (!task) { root.innerHTML = `<p class="empty-lane">Choose a task to inspect its trace.</p>`; return; }
-  root.replaceChildren(); root.classList.toggle("task-solved", task.solved); root.classList.toggle("task-failed", !task.solved); const head = document.createElement("header"); head.className = "task-heading";
-  head.innerHTML = `<div class="sidebar-heading"><div><p class="eyebrow">Task trace</p><h3>${escapeHtml(task.id)}</h3></div><span class="status ${task.solved ? "solved" : "failed"}">${task.solved ? "Solved" : escapeHtml(task.status)}</span></div><p class="task-details">${task.calls} model call${task.calls === 1 ? "" : "s"} · ${task.toolCalls} tool call${task.toolCalls === 1 ? "" : "s"} · ${task.attempts.length} submission attempt${task.attempts.length === 1 ? "" : "s"} · ${formatNumber(task.usage.input)} input / ${formatNumber(task.usage.output)} output tokens</p>`;
+  root.replaceChildren(); root.classList.toggle("task-solved", task.solved); root.classList.toggle("task-failed", !task.solved && !task.pending); const head = document.createElement("header"); head.className = "task-heading";
+  head.innerHTML = `<div class="sidebar-heading"><div><p class="eyebrow">Task trace</p><h3>${escapeHtml(task.id)}</h3></div><span class="status ${task.pending ? "pending" : task.solved ? "solved" : "failed"}">${task.solved ? "Solved" : escapeHtml(task.status)}</span></div><p class="task-details">${task.calls} model call${task.calls === 1 ? "" : "s"} · ${task.toolCalls} tool call${task.toolCalls === 1 ? "" : "s"} · ${task.attempts.length} submission attempt${task.attempts.length === 1 ? "" : "s"} · ${formatNumber(task.usage.input)} input / ${formatNumber(task.usage.output)} output tokens</p>`;
+  if (task.repository) {
+    const provenance = document.createElement("p");
+    provenance.className = "task-details";
+    provenance.textContent = `${task.dataset} · ${task.solver} · repeat ${(task.repeat ?? 0) + 1} · ${(task.mode || "experiment").replaceAll("_", " ")} · solver: ${task.resultStatus || "running"}`;
+    head.append(provenance);
+    head.querySelector(".status").textContent = task.status;
+  }
+  $(".attempt-filter").parentElement.hidden = task.repository;
   root.append(head);
-  if (state.selectedRun.solver === "mas_sequential") root.append(renderMas(task)); else root.append(renderTimeline(task));
+  if (task.repository || task.solver === "mas_sequential") root.append(renderDialogue(task)); else root.append(renderTimeline(task));
 }
 
 function renderTimeline(task) {
@@ -230,7 +260,7 @@ function renderMas(task) {
 }
 
 function visibleEvents(task) {
-  if (state.attemptFilter === "all") return task.events;
+  if (task.repository || state.attemptFilter === "all") return task.events;
   const expected = state.attemptFilter === "successful";
   return task.events.filter((event) => task.outcomes.get(event._attemptPhase) === expected);
 }
@@ -311,6 +341,7 @@ function eventCard(event, index) {
 }
 
 async function importFolder(files) {
+  stopWatching();
   const candidates = [...files].filter((file) => file.name === "trace.jsonl");
   if (!candidates.length) { $("#run-summary").textContent = "No trace.jsonl files were found in that folder."; return; }
   const parsed = (await Promise.all(candidates.map(async (file) => parseLines(await file.text(), shortPath(file))))).filter(Boolean);

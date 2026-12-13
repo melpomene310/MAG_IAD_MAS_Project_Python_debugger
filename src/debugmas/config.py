@@ -79,6 +79,7 @@ def model_interface_hash() -> str:
     paths.extend(path for path in sorted((package / "solvers").rglob("*.py")) if path not in paths)
     paths.extend(sorted((package / "tools").glob("repository.py")))
     paths.extend(sorted((package / "llm").glob("client.py")))
+    paths.extend(package / "sandbox" / name for name in ("repo_docker.py", "repository.py"))
     digest = hashlib.sha256()
     for path in paths:
         digest.update(str(path.relative_to(REPO_ROOT)).encode())
@@ -86,6 +87,12 @@ def model_interface_hash() -> str:
         digest.update(path.read_bytes())
         digest.update(b"\0")
     return digest.hexdigest()[:12]
+
+
+class OpenRouterLimits(BaseModel):
+    provider: str = Field(min_length=1)
+    prompt: float = Field(gt=0, allow_inf_nan=False)
+    completion: float = Field(gt=0, allow_inf_nan=False)
 
 
 class LLMConfig(BaseModel):
@@ -99,6 +106,7 @@ class LLMConfig(BaseModel):
     repeat_idx: int = 0
     fake: bool = False  # фейковая LLM (smoke / тесты)
     fake_script: str | None = None  # YAML со сценариями фейковой LLM
+    openrouter_limits: OpenRouterLimits | None = None  # Репозиторный платный запуск.
 
 
 class ExperimentConfig(BaseModel):

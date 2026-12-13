@@ -122,9 +122,13 @@ class GitWorkspace:
 
     def apply_patch(self, diff: str) -> ToolResult:
         started = time.monotonic()
+        if not diff.endswith("\n"):
+            diff += "\n"
         if not diff.strip() or len(diff.encode()) > MAX_PATCH_BYTES or "\0" in diff:
             return self._result("invalid", "Empty or oversized patch.", started)
-        result = self.run("git", "-c", "core.hooksPath=/dev/null", "apply", "-", stdin=diff)
+        result = self.run(
+            "git", "-c", "core.hooksPath=/dev/null", "apply", "--recount", "-", stdin=diff
+        )
         output = result.stderr if result.returncode else "Patch applied."
         return self._result("invalid" if result.returncode else "ok", output, started)
 

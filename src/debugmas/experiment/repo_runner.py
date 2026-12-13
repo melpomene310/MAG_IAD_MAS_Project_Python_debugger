@@ -11,6 +11,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from debugmas.config import REPO_ROOT, ExperimentConfig, Settings, model_interface_hash, resolve_llm
 from debugmas.contracts.repository import RepoResult, RepoRunContext, RepoTask
@@ -37,6 +38,7 @@ DEBATE = ("mas_debate", "mas_debate_self_review")
 
 
 def _make_model(resolved: dict[str, Any], settings: Settings) -> LLMClient:
+    routing = resolved.get("provider_routing")
     return LLMClient(
         model=resolved["model"],
         base_url=resolved["base_url"],
@@ -46,6 +48,33 @@ def _make_model(resolved: dict[str, Any], settings: Settings) -> LLMClient:
         max_output_tokens=resolved["max_output_tokens"],
         reasoning=resolved["reasoning"],
         max_retries=0,
+        extra_body={"provider": routing} if routing else None,
+    )
+
+
+def _apply_openrouter_limits(cfg: ExperimentConfig, resolved: dict[str, Any]) -> None:
+    limits = cfg.llm.openrouter_limits
+    if limits is None:
+        return
+    endpoint = urlsplit(resolved["base_url"])
+    if (
+        endpoint.scheme != "https"
+        or endpoint.netloc != "openrouter.ai"
+        or endpoint.path.rstrip("/") != "/api/v1"
+        or endpoint.query
+        or endpoint.fragment
+    ):
+        raise ValueError("This price-limited configuration requires https://openrouter.ai/api/v1.")
+    resolved.update(
+        provider_routing={
+            "order": [limits.provider],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "max_price": {"prompt": limits.prompt, "completion": limits.completion, "request": 0},
+        },
+        price_input_per_1m=limits.prompt,
+        price_cached_input_per_1m=limits.prompt,
+        price_output_per_1m=limits.completion,
     )
 
 
@@ -56,6 +85,8 @@ def _solve(
     repeat: int,
     model: LLMClient,
     prices: tuple[float, float, float],
+    *,
+    mode: str = "experiment",
 ) -> list[dict]:
     time_start = time.monotonic()
     first_cfg = configs[0]
@@ -73,7 +104,7 @@ def _solve(
             dataset=task.dataset,
             repeat_idx=repeat,
             trace_version=TRACE_VERSION,
-            mode="experiment",
+            mode=mode,
         )
 
     def context(cfg: ExperimentConfig, current: Budget) -> RepoRunContext:
@@ -108,9 +139,15 @@ def _solve(
                 result = solvers[0].solve(public, workspace, context(first_cfg, budget))
                 results.append(replace(result, wall_time_s=time.monotonic() - budget.started))
             else:
-                checkpoint = solvers[0].prepare_candidates(
-                    public, workspace, context(first_cfg, budget)
-                )
+                try:
+                    checkpoint = solvers[0].prepare_candidates(
+                        public, workspace, context(first_cfg, budget)
+                    )
+                finally:
+                    generation_usage = budget.usage
+                    generation_time = time.monotonic() - budget.started
+                    generation_calls = budget.calls
+                    generation_unreported = budget.unreported_tokens
                 checkpoint_bytes = json.dumps(
                     checkpoint, ensure_ascii=False, sort_keys=True
                 ).encode()
@@ -121,10 +158,6 @@ def _solve(
                 tracer_for(first_cfg.solver).emit(
                     "checkpoint_saved", result={"checkpoint_id": checkpoint_id}
                 )
-                generation_usage = budget.usage
-                generation_time = time.monotonic() - budget.started
-                generation_calls = budget.calls
-                generation_unreported = budget.unreported_tokens
                 budgets.clear()
                 for cfg, solver in zip(configs, solvers, strict=True):
                     current = Budget(cfg.max_tokens_per_task, cfg.max_steps, cfg.task_timeout_s)
@@ -267,6 +300,40 @@ def _key(row: dict) -> tuple:
     return row["dataset"], row["task_id"], row["solver"], row["repeat_idx"]
 
 
+def _unrecorded_cost_bound(
+    trace: Path, completed: set[tuple], configs: dict[str, ExperimentConfig], max_price: float
+) -> float:
+    if not max_price or not trace.is_file():
+        return 0.0
+    started = set()
+    with trace.open(encoding="utf-8") as file:
+        for line in file:
+            if not line.endswith("\n"):
+                break
+            event = json.loads(line)
+            if event["event"] == "task_start":
+                started.add(_key(event))
+    tokens = sum(configs[key[2]].max_tokens_per_task for key in started - completed)
+    return tokens * max_price / 1e6
+
+
+def _evaluation_inputs_hash(tasks: list[PreparedRepo]) -> str:
+    digest = hashlib.sha256()
+    for task in tasks:
+        digest.update(json.dumps(asdict(task), sort_keys=True, default=str).encode())
+        files = [p for p in (task.reference, task.spec.source_archive) if p is not None]
+        if task.tests_dir is not None:
+            files.extend(sorted(p for p in task.tests_dir.rglob("*") if p.is_file()))
+        for path in files:
+            digest.update(str(path).encode() + b"\0")
+            file_digest = hashlib.sha256()
+            with path.open("rb") as file:
+                for block in iter(lambda: file.read(1024 * 1024), b""):
+                    file_digest.update(block)
+            digest.update(file_digest.digest())
+    return digest.hexdigest()
+
+
 def run(
     tasks: list[PreparedRepo],
     manifest: Path,
@@ -274,16 +341,21 @@ def run(
     *,
     final: bool,
     run_tag: str,
-    max_usd: float,
+    max_usd: float | None,
     solvers: tuple[str, ...],
     repeats: int,
     resume_from: str | None,
+    local_model: str | None = None,
 ) -> Path:
     from debugmas.report.repo_report import save_report
 
     if final and _git("status", "--porcelain"):
         raise ValueError("Final runs require a clean Git worktree.")
-    if not 1 <= repeats <= 20 or not 0 < max_usd < float("inf"):
+    if local_model and final:
+        raise ValueError("Local models are available for dev only.")
+    if not 1 <= repeats <= 20 or (
+        not local_model and (max_usd is None or not 0 < max_usd < float("inf"))
+    ):
         raise ValueError("Provide positive run limits and an explicit USD ceiling.")
     if any(
         not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}", tag)
@@ -298,29 +370,54 @@ def run(
         raise ValueError("The final protocol requires all six configurations.")
     selected = list(configs.values())
     resolved = resolve_llm(selected[0], settings)
-    if not selected[0].llm.model:
-        raise ValueError("Specify a versioned model in the repository experiment config.")
-    prices = tuple(resolved[f"price_{key}_per_1m"] for key in ("input", "cached_input", "output"))
-    if min(prices[0], prices[2]) <= 0 or prices[1] < 0:
-        raise ValueError("Set the model's input and output prices for budget enforcement.")
-    model = _make_model(resolved, settings)
+    if local_model:
+        from debugmas.llm.ollama_local import local_client
+
+        model, digest = local_client(local_model, resolved)
+        prices = (0.0, 0.0, 0.0)
+        resolved.update(
+            model=local_model,
+            local_model_digest=digest,
+            base_url=model.base_url,
+            reasoning=None,
+            price_input_per_1m=0.0,
+            price_cached_input_per_1m=0.0,
+            price_output_per_1m=0.0,
+        )
+    else:
+        if not selected[0].llm.model:
+            raise ValueError("Specify a versioned model in the repository experiment config.")
+        _apply_openrouter_limits(selected[0], resolved)
+        prices = tuple(
+            resolved[f"price_{key}_per_1m"] for key in ("input", "cached_input", "output")
+        )
+        if min(prices[0], prices[2]) <= 0 or prices[1] < 0:
+            raise ValueError("Set the model's input and output prices for budget enforcement.")
+        model = _make_model(resolved, settings)
     metadata = {
         "commit": _git("rev-parse", "HEAD"),
         "model_interface_hash": model_interface_hash(),
         "final": final,
         "repeats": repeats,
         "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        "evaluation_inputs_sha256": _evaluation_inputs_hash(tasks),
         "configs": [cfg.model_dump() for cfg in selected],
         "model": resolved,
     }
     out = Path(base.results_dir) / ("final" if final else "repository_dev") / run_tag
     old_rows = []
+    interrupted_cost_bound = 0.0
     if resume_from:
         previous = out.with_name(resume_from)
         old_meta = json.loads((previous / "meta.json").read_text())
         if old_meta["protocol"] != metadata:
             raise ValueError("The previous run used a different protocol.")
         old_rows = _read_rows(previous / "journal.jsonl")
+        interrupted_cost_bound = old_meta.get(
+            "interrupted_cost_bound", 0.0
+        ) + _unrecorded_cost_bound(
+            previous / "trace.jsonl", {_key(row) for row in old_rows}, configs, max(prices)
+        )
     out.mkdir(parents=True, exist_ok=False)
     (out / "meta.json").write_text(
         json.dumps(
@@ -328,6 +425,7 @@ def run(
                 "protocol": metadata,
                 "max_usd": max_usd,
                 "resume_from": resume_from,
+                "interrupted_cost_bound": interrupted_cost_bound,
             },
             indent=2,
         )
@@ -339,7 +437,7 @@ def run(
         _write_rows(journal, old_rows)
     rows = list(old_rows)
     completed = {_key(row) for row in rows}
-    spent = sum(row["accounted_api_cost"] for row in rows)
+    spent = interrupted_cost_bound + sum(row["accounted_api_cost"] for row in rows)
     task_matrix = [(task, repeat) for task in tasks for repeat in range(repeats)]
     rng = random.Random(42)
     rng.shuffle(task_matrix)
@@ -356,13 +454,21 @@ def run(
             if any(key in completed for key in identities):
                 raise ValueError("An existing Debate pair is incomplete.")
             upper = sum(cfg.max_tokens_per_task for cfg in group) * max(prices) / 1e6
-            if spent + upper > max_usd:
+            if max_usd is not None and spent + upper > max_usd:
                 (out / "stop_reason.txt").write_text(
                     "The next group would exceed the USD ceiling.\n"
                 )
                 save_report(rows, out)
                 return out
-            items = _solve(task, list(group), out, repeat, model, prices)
+            items = _solve(
+                task,
+                list(group),
+                out,
+                repeat,
+                model,
+                prices,
+                mode="local_dev" if local_model else "experiment",
+            )
             _write_rows(journal, items)
             rows.extend(items)
             completed.update(identities)

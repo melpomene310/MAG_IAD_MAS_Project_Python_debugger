@@ -4,7 +4,14 @@
 
 ## Исправление ошибок в репозиториях
 
-Запустите `make repo-smoke`, чтобы проверить общий интерфейс, тестовый репозиторий и работу с фейковой моделью. Репозиторные Workflow и Single Agent доступны через `make repo-smoke SOLVER=workflow` и `make repo-smoke SOLVER=single_agent`. [Команды и экспериментальный протокол](docs/repository-experiments.md) · [Задание разработчику MAS](docs/mas-handoff.md) · [Примеры трасс](examples/repository-traces/).
+Запустите `make repo-smoke`, чтобы проверить общий интерфейс, тестовый репозиторий и работу с фейковой моделью. Репозиторные Workflow и Single Agent доступны через `make repo-smoke SOLVER=workflow` и `make repo-smoke SOLVER=single_agent`. [Команды и экспериментальный протокол](docs/repository-experiments.md) · [Blackboard, Debate и абляции](docs/mas.md) · [Примеры трасс](examples/repository-traces/).
+
+Запустите `make repo-docker-smoke SOLVER=mas_blackboard` или `make repo-docker-smoke SOLVER=mas_debate` для сквозной демонстрации MAS и откройте результат в [Trace Explorer](trace-viewer/index.html). Для бесплатного запуска на dev доступен [режим локального Ollama](docs/repository-experiments.md).
+
+Инструменты репозиторного режима принимают `null` для необязательных аргументов.
+Git пересчитывает размеры блоков diff и проверяет контекст перед применением.
+
+Для платного сравнения подготовлен [сокращённый запуск DeepSeek](docs/deepseek-small.md) с отдельными целями для dev и финала.
 
 ## Что мы делаем
 

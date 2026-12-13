@@ -1,0 +1,13 @@
+# Common limits for all six configurations of the local dev pilot.
+results_dir: results
+max_attempts: 3
+max_steps: 18
+max_tokens_per_task: 60000
+task_timeout_s: 180
+llm:
+  model: qwen3:8b
+  temperature: 0
+  max_output_tokens: 1536
+  timeout_s: 45
+  max_retries: 0
+  cache_enabled: false

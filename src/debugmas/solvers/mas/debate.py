@@ -1,0 +1,344 @@
+"""Generate independent candidates, review them and arbitrate on public evidence."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import asdict, dataclass
+from typing import Any, Literal
+
+from debugmas.config import ExperimentConfig, load_prompt, render
+from debugmas.contracts.repository import (
+    AgentResponse,
+    PatchSnapshot,
+    RepoResult,
+    RepoRunContext,
+    RepoTask,
+    RepoWorkspace,
+)
+from debugmas.llm.usage import Usage
+from debugmas.solvers.mas.repo_shared import CHECK, EDIT, public_checks, response_object
+from debugmas.solvers.repository import initial_instruction, register_repo_solver
+
+SIDES = ("A", "B")
+# Generate A/B, review A/B, revise A/B, arbitrate. The two review and
+# revision pairs jointly receive 15% for each candidate.
+CUMULATIVE = (30, 60, 70, 80, 85, 90, 100)
+
+
+@dataclass
+class Candidate:
+    patch: PatchSnapshot
+    history: list[dict[str, Any]]
+    checks: list[dict[str, Any]]
+
+
+class DebateSolver:
+    def __init__(
+        self, _cfg: ExperimentConfig, *, default_mode: Literal["cross", "self"] = "cross"
+    ) -> None:
+        self.default_mode = default_mode
+
+    def _stage(
+        self,
+        phase: int,
+        ctx: RepoRunContext,
+        workspace: RepoWorkspace,
+        *,
+        role: str,
+        prompt: str,
+        instruction: str,
+        tools: tuple[str, ...],
+        history: list[dict[str, Any]] | None = None,
+    ) -> AgentResponse:
+        fraction = CUMULATIVE[phase] / 100
+        cfg, budget = ctx.config, ctx.budget
+        max_calls = budget.remaining_calls - (cfg.max_steps - int(cfg.max_steps * fraction))
+        token_limit = budget.remaining_tokens - (
+            cfg.max_tokens_per_task - int(cfg.max_tokens_per_task * fraction)
+        )
+        seconds = budget.remaining_time_s - cfg.task_timeout_s * (1 - fraction)
+        if max_calls <= 0 or token_limit <= 0 or seconds <= 0:
+            return AgentResponse("", [], Usage(), "budget_limit")
+        return ctx.runtime.run(
+            role=role,
+            prompt=load_prompt(prompt),
+            instruction=instruction,
+            workspace=workspace,
+            tools=tools,
+            max_calls=max_calls,
+            token_limit=token_limit,
+            time_limit_s=seconds,
+            history=history,
+        )
+
+    def prepare_candidates(
+        self, task: RepoTask, workspace: RepoWorkspace, ctx: RepoRunContext
+    ) -> dict[str, Any]:
+        prepared = {}
+        histories = {}
+        submissions = []
+        first_a = None
+        usage = Usage()
+        original = initial_instruction(task)
+        for phase, side in enumerate(SIDES):
+            if ctx.budget.exhausted():
+                break
+            work = workspace.fork(f"debate-proposal-{side}")
+            role = f"agent_{side.lower()}"
+            focus = load_prompt(f"repo_debate_focus_{side.lower()}.md")
+            response = self._stage(
+                phase,
+                ctx,
+                work,
+                role=role,
+                prompt="repo_debate_propose.md",
+                instruction=render(
+                    load_prompt("repo_debate_proposal_input.md"), task=original, focus=focus
+                ),
+                tools=EDIT,
+            )
+            usage += response.usage
+            histories[side] = response.history
+            if response.submissions:
+                snapshots = response.submissions
+                submissions.extend(asdict(patch) for patch in snapshots)
+                if side == "A":
+                    first_a = asdict(snapshots[0])
+                candidate = Candidate(
+                    snapshots[-1],
+                    response.history,
+                    public_checks(response, snapshot_id=snapshots[-1].snapshot_id),
+                )
+                prepared[side] = asdict(candidate)
+        return {
+            "candidates": prepared,
+            "submissions": submissions,
+            "first_a": first_a,
+            "generation_usage": usage.to_dict(),
+            "histories": histories,
+        }
+
+    def review_and_select(
+        self,
+        checkpoint: dict[str, Any],
+        task: RepoTask,
+        workspace: RepoWorkspace,
+        ctx: RepoRunContext,
+        *,
+        review_mode: Literal["cross", "self"],
+    ) -> RepoResult:
+        start = time.monotonic()
+        initial = {
+            side: Candidate(PatchSnapshot(**data["patch"]), data["history"], data["checks"])
+            for side, data in checkpoint["candidates"].items()
+        }
+        kept = [PatchSnapshot(**data) for data in checkpoint["submissions"]]
+        first = checkpoint["first_a"]
+        first_patch = PatchSnapshot(**first) if first is not None else None
+        usage = Usage.from_dict(checkpoint["generation_usage"])
+        candidate_work = {}
+        final_candidates = {}
+        for side in SIDES:
+            if side not in initial:
+                continue
+            if ctx.budget.remaining_time_s <= 0:
+                final_candidates[side] = initial[side]
+                continue
+            work = workspace.fork(f"debate-candidate-{side}")
+            if work.apply_patch(initial[side].patch.diff).ok:
+                candidate_work[side] = work
+                final_candidates[side] = initial[side]
+
+        original = initial_instruction(task)
+        findings = {}
+        for index, side in enumerate(SIDES):
+            if side not in candidate_work or ctx.budget.exhausted():
+                continue
+            opposite = SIDES[1 - index]
+            reviewer = opposite if review_mode == "cross" else side
+            role = f"agent_{reviewer.lower()}"
+            candidate = initial[side]
+            history = checkpoint["histories"].get(reviewer, [])
+            details = {
+                "review_mode": review_mode,
+                "candidate": side,
+                "reviewer": reviewer,
+                "snapshot_id": candidate.patch.snapshot_id,
+            }
+            ctx.tracer.emit("review_started", agent=role, result=details)
+            review = self._stage(
+                index + 2,
+                ctx,
+                candidate_work[side],
+                role=role,
+                prompt="repo_debate_review.md",
+                instruction=render(
+                    load_prompt("repo_debate_public_input.md"),
+                    task=original,
+                    evidence=self._evidence({side: candidate}),
+                ),
+                tools=CHECK,
+                history=history,
+            )
+            usage += review.usage
+            checks = public_checks(review, history_size=len(history))
+            findings[side] = review.content
+            ctx.tracer.emit(
+                "review_completed",
+                agent=role,
+                result={
+                    **details,
+                    "finding": review.content[:1600],
+                    "status": review.status,
+                    "checks": checks,
+                },
+            )
+            final_candidates[side] = Candidate(
+                candidate.patch, candidate.history, [*candidate.checks, *checks]
+            )
+
+        for index, side in enumerate(SIDES):
+            if not findings.get(side) or ctx.budget.exhausted():
+                continue
+            candidate = final_candidates[side]
+            decision = response_object(findings[side])
+            if decision.get("revise") is False:
+                ctx.tracer.emit(
+                    "candidate_revised",
+                    agent=f"agent_{side.lower()}",
+                    result={
+                        "candidate": side,
+                        "snapshot_id": candidate.patch.snapshot_id,
+                        "changed": False,
+                        "reason": str(decision.get("finding", findings[side]))[:1200],
+                    },
+                )
+                continue
+            revised = self._stage(
+                index + 4,
+                ctx,
+                candidate_work[side],
+                role=f"agent_{side.lower()}",
+                prompt="repo_debate_revise.md",
+                instruction=render(
+                    load_prompt("repo_debate_public_input.md"),
+                    task=original,
+                    evidence=json.dumps(
+                        {
+                            "restored_snapshot": candidate.patch.snapshot_id,
+                            "critique": findings[side][:2000],
+                        }
+                    ),
+                ),
+                tools=EDIT,
+                history=candidate.history,
+            )
+            usage += revised.usage
+            patch = revised.submissions[-1] if revised.submissions else candidate.patch
+            changed = patch.snapshot_id != candidate.patch.snapshot_id
+            kept.extend(revised.submissions)
+            if changed:
+                checks = public_checks(
+                    revised,
+                    history_size=len(candidate.history),
+                    snapshot_id=patch.snapshot_id,
+                )
+                final_candidates[side] = Candidate(patch, revised.history, checks)
+            ctx.tracer.emit(
+                "candidate_revised",
+                agent=f"agent_{side.lower()}",
+                result={
+                    "candidate": side,
+                    "snapshot_id": patch.snapshot_id,
+                    "changed": changed,
+                    "status": revised.status,
+                    "finding": revised.content[:1200],
+                },
+            )
+
+        selected = next(iter(final_candidates), None)
+        reason = "Fallback to the first available candidate in A/B order."
+        if len(final_candidates) == 2 and not ctx.budget.exhausted():
+            arbiter = self._stage(
+                6,
+                ctx,
+                workspace,
+                role="arbiter",
+                prompt="repo_debate_arbiter.md",
+                instruction=render(
+                    load_prompt("repo_debate_public_input.md"),
+                    task=original,
+                    evidence=self._evidence(final_candidates),
+                ),
+                tools=(),
+            )
+            usage += arbiter.usage
+            choice = response_object(arbiter.content)
+            side = choice.get("candidate")
+            if isinstance(side, str) and side in final_candidates:
+                selected, reason = side, str(choice.get("reason", ""))[:1200]
+        final_patch = final_candidates[selected].patch if selected is not None else None
+        if final_patch is not None:
+            ctx.tracer.emit(
+                "arbiter_selected",
+                agent="arbiter",
+                result={
+                    "candidate": selected,
+                    "snapshot_id": final_patch.snapshot_id,
+                    "reason": reason,
+                },
+            )
+        return RepoResult(
+            task.task_id,
+            ctx.config.solver,
+            "submitted"
+            if final_patch
+            else ("budget_limit" if ctx.budget.exhausted() else "no_patch"),
+            first_patch=first_patch,
+            final_patch=final_patch,
+            candidates=kept,
+            usage=usage,
+            wall_time_s=time.monotonic() - start,
+        )
+
+    @staticmethod
+    def _evidence(candidates: dict[str, Candidate]) -> str:
+        return json.dumps(
+            {
+                side: {
+                    "snapshot_id": candidate.patch.snapshot_id,
+                    "diff": candidate.patch.diff[:8000],
+                    "checks": candidate.checks[-4:],
+                }
+                for side, candidate in candidates.items()
+            }
+        )
+
+    def solve(self, task: RepoTask, workspace: RepoWorkspace, ctx: RepoRunContext) -> RepoResult:
+        start = time.monotonic()
+        checkpoint = self.prepare_candidates(task, workspace, ctx)
+        encoded = json.dumps(checkpoint, sort_keys=True, ensure_ascii=False).encode()
+        key = hashlib.sha256(encoded).hexdigest()
+        ctx.tracer.emit("checkpoint_saved", result={"checkpoint_id": key})
+        ctx.tracer.emit(
+            "checkpoint_restored",
+            result={"checkpoint_id": key, "generation_solver": ctx.config.solver},
+        )
+        mode = ctx.config.solver_params.get("review_mode", self.default_mode)
+        if mode not in ("cross", "self"):
+            raise ValueError("review_mode must be cross or self.")
+        result = self.review_and_select(checkpoint, task, workspace, ctx, review_mode=mode)
+        result.wall_time_s = time.monotonic() - start
+        return result
+
+
+@register_repo_solver("mas_debate")
+def _debate(cfg: ExperimentConfig) -> DebateSolver:
+    return DebateSolver(cfg)
+
+
+@register_repo_solver("mas_debate_self_review")
+def _self_review(cfg: ExperimentConfig) -> DebateSolver:
+    return DebateSolver(cfg, default_mode="self")
