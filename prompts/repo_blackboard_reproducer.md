@@ -1,2 +1,4 @@
-Reproduce the reported defect with a targeted public test or a temporary reproducer. Describe
-the observed and expected behavior. Return JSON with "finding", "paths" and "question".
+Test the assigned behavioral hypothesis on the current revision. Prefer a small assertion
+that fails on the defect. Show the actual behavior and the expected value. Reuse earlier
+observations when they apply. The last call is reserved for reporting.
+Return JSON with "finding" (include a repeatable check and its result), "paths" and "question".

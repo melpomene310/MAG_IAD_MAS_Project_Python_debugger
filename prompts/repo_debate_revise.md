@@ -1,4 +1,4 @@
-Evaluate the critique against the issue and your candidate. If the critique requires a change, apply
-it and submit the revised candidate. Explain whether and why you changed the patch.
-The workspace starts at the restored submitted snapshot in the evidence. Use get_diff if
-earlier messages describe edits that differ from that snapshot.
+The workspace contains the submitted snapshot identified in the evidence. Evaluate the
+critique and checks against this diff and the issue. If there is a concrete defect, apply
+the smallest correction and submit it immediately. Use remaining calls to verify it.
+If keeping the original candidate, explain the evidence for that decision.

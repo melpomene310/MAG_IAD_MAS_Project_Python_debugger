@@ -248,3 +248,167 @@ def test_debate_records_public_checks_for_the_submitted_snapshot_only():
         e.get("tool") == "run_public_tests" and e["result"]["status"] == "tests_failed"
         for e in sink.events
     )
+
+
+def read_price():
+    return {"tool_calls": [{"name": "read_file", "arguments": {"path": "shop/pricing.py"}}]}
+
+
+def solve_with_script(config, replies):
+    ctx, sink = context(config, replies)
+    with FixtureWorkspaces(FIXTURE / "project", FIX) as pool:
+        result = make_repo_solver(config).solve(TASK, pool.create(), ctx)
+    return result, ctx, sink.events
+
+
+@pytest.mark.parametrize("final", ['{"finding":"Use the subtotal."}', "{}"])
+def test_investigator_last_call_is_a_report_and_missing_evidence_has_a_fallback(final):
+    replies = [
+        assignment("investigator"),
+        *[read_price() for _ in range(4)],
+        {"content": final},
+        assignment("investigator"),
+        submission(FIX),
+        {"content": '{"finding":"Done."}'},
+        assignment("reviewer"),
+        {"content": '{"accept":true,"finding":"OK."}'},
+    ]
+    result, ctx, events = solve_with_script(ExperimentConfig(solver="mas_blackboard"), replies)
+    assert not ctx.runtime.model.calls[5]["tools"]
+    assert [e["result"]["role"] for e in events if e["event"] == "role_assigned"] == [
+        "investigator",
+        "developer",
+        "reviewer",
+    ]
+    developer = ctx.runtime.model.calls[7]["messages"][-1]["content"]
+    assert ("Use the subtotal." if final != "{}" else "percentage_discount") in developer
+    assert "shop/pricing.py" in developer
+    assert result.final_patch is not None
+    assert ctx.budget.calls == result.usage.calls == len(replies)
+
+
+@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_blackboard_no_reserve"])
+def test_research_cannot_consume_calls_for_the_first_edit_and_review(solver):
+    config = ExperimentConfig(solver=solver, max_steps=15)
+    replies = [assignment("investigator"), read_price(), {"content": '{"finding":"Subtotal."}'}]
+    replies += [
+        submission(FIX),
+        {"content": "{}"},
+        assignment("reviewer"),
+        {"content": '{"accept":true,"finding":"OK."}'},
+    ]
+    result, ctx, events = solve_with_script(config, replies)
+    assert not ctx.runtime.model.calls[2]["tools"]
+    start = next(e for e in events if e["event"] == "role_call" and e["agent"] == "developer")
+    assert start["step"] == 4
+    assert result.final_patch and ctx.budget.calls <= config.max_steps
+
+
+def test_new_research_requires_a_new_hypothesis_and_passes_it_to_the_specialist():
+    config = ExperimentConfig(solver="mas_blackboard")
+    investigate = {"content": '{"role":"investigator","hypothesis":"Check rounding."}'}
+    replies = [
+        assignment("investigator"),
+        {"content": '{"finding":"Subtotal."}'},
+        investigate,
+        {"content": '{"finding":"Rounding is correct."}'},
+        investigate,
+        submission(FIX),
+        {"content": '{"finding":"Done."}'},
+        assignment("reviewer"),
+        {"content": '{"accept":true,"finding":"OK."}'},
+    ]
+    result, ctx, events = solve_with_script(config, replies)
+    assert "Check rounding." in ctx.runtime.model.calls[3]["messages"][-1]["content"]
+    roles = [e["result"]["role"] for e in events if e["event"] == "role_assigned"]
+    assert roles == ["investigator", "investigator", "developer", "reviewer"]
+    assert result.final_patch is not None
+
+
+@pytest.mark.parametrize("solver", ["mas_debate", "mas_debate_self_review"])
+def test_debate_reserves_a_verdict_call_and_arbiter_sees_both_reviews(solver):
+    config = ExperimentConfig(solver=solver)
+    replies = []
+    for _ in range(2):
+        replies += [submission(FIX), *[read_price() for _ in range(7)], {"content": "Done."}]
+    for side in "AB":
+        replies += [
+            read_price(),
+            read_price(),
+            {"content": json.dumps({"revise": False, "finding": "Checked " + side})},
+        ]
+    replies += [{"content": '{"candidate":"B"}'}]
+    result, ctx, events = solve_with_script(config, replies)
+    calls = ctx.runtime.model.calls
+    assert all(not calls[i]["tools"] for i in [20, 23])
+    evidence = calls[-1]["messages"][-1]["content"]
+    assert "Checked A" in evidence and "Checked B" in evidence
+    assert result.final_patch.author == "agent_b"
+    assert ctx.budget.calls == result.usage.calls == 25
+    assert all(
+        e["result"]["status"] == "complete" for e in events if e["event"] == "review_completed"
+    )
+
+
+def test_arbiter_can_distinguish_critique_of_a_superseded_debate_patch():
+    cfg = ExperimentConfig(solver="mas_debate")
+    result, ctx, _ = solve_with_script(cfg, _model(cfg.solver, FIX, TASK.task_id).script)
+    evidence = ctx.runtime.model.calls[-1]["messages"][-1]["content"]
+    assert "Candidate A double-counts the discount." in evidence
+    assert result.first_patch.snapshot_id in evidence and result.final_patch.snapshot_id in evidence
+    assert '"stale": true' in evidence
+
+
+def test_bad_blackboard_verdict_is_not_approval():
+    replies = [
+        assignment("developer"),
+        submission(FIX),
+        {"content": "{}"},
+        assignment("reviewer"),
+        {"content": '{"accept":"false"}'},
+        {"content": "{}"},
+    ]
+    result, ctx, events = solve_with_script(ExperimentConfig(solver="mas_blackboard"), replies)
+    review = [e["result"]["review"] for e in events if e["event"] == "blackboard_updated"][-1]
+    assert result.final_patch is not None
+    assert review["accept"] is None and review["status"] == "invalid_report"
+    assert ctx.budget.calls == len(replies) and not ctx.runtime.model.calls[-1]["tools"]
+
+
+def test_debate_invalid_review_does_not_trigger_a_blind_rewrite():
+    cfg = ExperimentConfig(solver="mas_debate")
+    replies = _model(cfg.solver, FIX, TASK.task_id).script[:6]
+    replies += [
+        {"content": '{"revise":"no"}'},
+        {"content": "{}"},
+        {"content": '{"revise":false}'},
+        {"content": '{"candidate":"B"}'},
+    ]
+    result, ctx, events = solve_with_script(cfg, replies)
+    reports = [e["result"] for e in events if e["event"] == "review_completed"]
+    assert [r["revise"] for r in reports] == [None, False]
+    assert "invalid_report" in ctx.runtime.model.calls[-1]["messages"][-1]["content"]
+    assert ctx.budget.calls == len(replies)
+    assert result.final_patch.author == "agent_b"
+
+
+def test_research_report_cannot_spend_the_reserved_tokens():
+    cfg = ExperimentConfig(solver="mas_blackboard", max_tokens_per_task=30_000)
+    first = {**read_price(), "usage": {"input": 17_750, "output": 100}}
+    replies = [
+        assignment("investigator"),
+        first,
+        submission(FIX),
+        {"content": "{}"},
+        assignment("reviewer"),
+        {"content": '{"accept":true}'},
+    ]
+    result, ctx, events = solve_with_script(cfg, replies)
+    assert [e["agent"] for e in events if e["event"] == "role_call"][:3] == [
+        "coordinator",
+        "investigator",
+        "developer",
+    ]
+    assert "percentage_discount" in ctx.runtime.model.calls[2]["messages"][-1]["content"]
+    assert ctx.budget.calls == result.usage.calls == len(replies)
+    assert result.final_patch is not None

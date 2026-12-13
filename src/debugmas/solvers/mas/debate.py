@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from dataclasses import asdict, dataclass
+from functools import partial
 from typing import Any, Literal
 
 from debugmas.config import ExperimentConfig, load_prompt, render
@@ -18,7 +19,7 @@ from debugmas.contracts.repository import (
     RepoWorkspace,
 )
 from debugmas.llm.usage import Usage
-from debugmas.solvers.mas.repo_shared import CHECK, EDIT, public_checks, response_object
+from debugmas.solvers.mas.repo_shared import CHECK, EDIT, public_checks, response_object, run_report
 from debugmas.solvers.repository import initial_instruction, register_repo_solver, repository_prompt
 
 SIDES = ("A", "B")
@@ -32,6 +33,7 @@ class Candidate:
     patch: PatchSnapshot
     history: list[dict[str, Any]]
     checks: list[dict[str, Any]]
+    review: dict[str, Any] | None = None
 
 
 class DebateSolver:
@@ -61,7 +63,8 @@ class DebateSolver:
         seconds = budget.remaining_time_s - cfg.task_timeout_s * (1 - fraction)
         if max_calls <= 0 or token_limit <= 0 or seconds <= 0:
             return AgentResponse("", [], Usage(), "budget_limit")
-        return ctx.runtime.run(
+        run = partial(run_report, ctx, decision="revise") if phase in (2, 3) else ctx.runtime.run
+        return run(
             role=role,
             prompt=repository_prompt(prompt),
             instruction=instruction,
@@ -152,7 +155,6 @@ class DebateSolver:
                 final_candidates[side] = initial[side]
 
         original = initial_instruction(task)
-        findings = {}
         for index, side in enumerate(SIDES):
             if side not in candidate_work or ctx.budget.exhausted():
                 continue
@@ -184,27 +186,34 @@ class DebateSolver:
             )
             usage += review.usage
             checks = public_checks(review, history_size=len(history))
-            findings[side] = review.content
+            decision = response_object(review.content)
+            revise = decision.get("revise")
+            report = {
+                **details,
+                "status": review.status,
+                "revise": revise
+                if review.status == "complete" and isinstance(revise, bool)
+                else None,
+                "finding": str(decision.get("finding") or "")[:1200],
+                "checks": checks[-2:],
+            }
             ctx.tracer.emit(
                 "review_completed",
                 agent=role,
-                result={
-                    **details,
-                    "finding": review.content[:1600],
-                    "status": review.status,
-                    "checks": checks,
-                },
+                result=report,
             )
             final_candidates[side] = Candidate(
-                candidate.patch, candidate.history, [*candidate.checks, *checks]
+                candidate.patch, candidate.history, [*candidate.checks, *checks], report
             )
 
         for index, side in enumerate(SIDES):
-            if not findings.get(side) or ctx.budget.exhausted():
+            if side not in final_candidates or ctx.budget.exhausted():
                 continue
             candidate = final_candidates[side]
-            decision = response_object(findings[side])
-            if decision.get("revise") is False:
+            report = candidate.review
+            if report is None:
+                continue
+            if report["revise"] is not True:
                 ctx.tracer.emit(
                     "candidate_revised",
                     agent=f"agent_{side.lower()}",
@@ -212,7 +221,7 @@ class DebateSolver:
                         "candidate": side,
                         "snapshot_id": candidate.patch.snapshot_id,
                         "changed": False,
-                        "reason": str(decision.get("finding", findings[side]))[:1200],
+                        "reason": report["finding"] or report["status"],
                     },
                 )
                 continue
@@ -228,7 +237,7 @@ class DebateSolver:
                     evidence=json.dumps(
                         {
                             "restored_snapshot": candidate.patch.snapshot_id,
-                            "critique": findings[side][:2000],
+                            "critique": report,
                         }
                     ),
                 ),
@@ -245,7 +254,7 @@ class DebateSolver:
                     history_size=len(candidate.history),
                     snapshot_id=patch.snapshot_id,
                 )
-                final_candidates[side] = Candidate(patch, revised.history, checks)
+                final_candidates[side] = Candidate(patch, revised.history, checks, report)
             ctx.tracer.emit(
                 "candidate_revised",
                 agent=f"agent_{side.lower()}",
@@ -311,6 +320,12 @@ class DebateSolver:
                     "snapshot_id": candidate.patch.snapshot_id,
                     "diff": candidate.patch.diff[:8000],
                     "checks": candidate.checks[-4:],
+                    "review": dict(
+                        candidate.review,
+                        stale=candidate.review["snapshot_id"] != candidate.patch.snapshot_id,
+                    )
+                    if candidate.review
+                    else None,
                 }
                 for side, candidate in candidates.items()
             }
