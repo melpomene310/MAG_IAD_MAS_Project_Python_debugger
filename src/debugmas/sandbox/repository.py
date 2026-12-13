@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 import time
@@ -14,6 +15,34 @@ from debugmas.contracts.repository import PatchSnapshot, ToolResult, ToolStatus
 Command = Callable[..., subprocess.CompletedProcess]
 MAX_PATCH_BYTES = 512 * 1024
 _PATH_COMPONENT = re.compile(r"[\x00-\x1f\x7f]")
+
+
+_REPLACE_TEXT = """import json, sys
+from pathlib import Path
+path, old, new = json.load(sys.stdin)
+target = Path(path)
+if not target.is_file() or target.stat().st_size > 2 * 1024 * 1024:
+    sys.exit("Expected a text file of at most 2 MiB.")
+data = target.read_bytes()
+try:
+    data.decode("utf-8")
+except UnicodeDecodeError:
+    sys.exit("The file is not UTF-8 text.")
+old, new = old.encode(), new.encode()
+matches = data.count(old)
+if matches != 1:
+    sys.exit(f"Expected exactly one match, found {matches}. Read the current file first.")
+target.write_bytes(data.replace(old, new, 1))
+print("Text replaced.")
+"""
+
+
+def _unfence_patch(diff: str) -> str:
+    lines = diff.strip("\n").split("\n")
+    if len(lines) > 2 and lines[0].strip().lower() in {"```diff", "```patch", "```"}:
+        if lines[-1].strip() == "```":
+            diff = "\n".join(lines[1:-1])
+    return diff if diff.endswith("\n") else diff + "\n"
 
 
 def public_path(path: str) -> str:
@@ -104,28 +133,56 @@ class GitWorkspace:
             return self._result("invalid", result.stderr, started)
         return self._result("ok", result.stdout, started)
 
-    def read_file(self, path: str, start: int = 1, end: int | None = None) -> ToolResult:
-        started = time.monotonic()
+    def _visible_file(self, path: str) -> str:
         path = public_path(path)
-        if start < 1 or (end is not None and end < start):
-            raise ValueError("Invalid line range.")
         if path not in self._tracked(path):
             raise ValueError("File is outside the visible project.")
         # Refuse symlinks, including symlinked parents. Git grep also avoids symlinks.
         current = PurePosixPath(path)
         for part in (current, *current.parents):
             if self.run("test", "-L", str(part)).returncode == 0:
-                raise ValueError("Symbolic links cannot be read.")
+                raise ValueError("Symbolic links cannot be read or changed.")
+        return path
+
+    def read_file(self, path: str, start: int = 1, end: int | None = None) -> ToolResult:
+        started = time.monotonic()
+        if start < 1 or (end is not None and end < start):
+            raise ValueError("Invalid line range.")
+        path = self._visible_file(path)
         last = min(end or start + 199, start + 199)
         result = self._checked("sed", "-n", f"{start},{last}p", "--", path)
         return self._result("ok", result, started)
+
+    def replace_text(self, path: str, old: str, new: str) -> ToolResult:
+        started = time.monotonic()
+        if not old or len(old.encode()) + len(new.encode()) > MAX_PATCH_BYTES or "\0" in old + new:
+            return self._result(
+                "invalid", "Expected a nonempty match and edit within 512 KiB.", started
+            )
+        path = self._visible_file(path)
+        result = self.run(
+            "python", "-I", "-S", "-c", _REPLACE_TEXT, stdin=json.dumps([path, old, new])
+        )
+        return self._result(
+            "invalid" if result.returncode else "ok", result.stdout + result.stderr, started
+        )
 
     def apply_patch(self, diff: str) -> ToolResult:
         started = time.monotonic()
         if not diff.strip() or len(diff.encode()) > MAX_PATCH_BYTES or "\0" in diff:
             return self._result("invalid", "Empty or oversized patch.", started)
-        result = self.run("git", "-c", "core.hooksPath=/dev/null", "apply", "-", stdin=diff)
-        output = result.stderr if result.returncode else "Patch applied."
+        result = self.run(
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "apply",
+            "--recount",
+            "-",
+            stdin=_unfence_patch(diff),
+        )
+        output = "Patch applied."
+        if result.returncode:
+            output = result.stderr + "Use a Git unified diff or replace_text for an existing file."
         return self._result("invalid" if result.returncode else "ok", output, started)
 
     def _diff(self) -> str:

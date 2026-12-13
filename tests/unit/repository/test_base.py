@@ -49,3 +49,44 @@ def test_budget_uses_provider_cost_when_available():
     budget.record(Usage(output=5, calls=1), 5)
     assert budget.usd((2.0, 2.0, 2.0)) == pytest.approx(0.00301)
     assert budget.provider_priced_usage.calls == 1
+
+
+def test_replace_text_requires_a_single_match_and_can_be_replayed():
+    fix = (FIXTURE / "fix.diff").read_text()
+    with FixtureWorkspaces(FIXTURE / "project", fix) as fixtures:
+        work = fixtures.create()
+        assert work.replace_text("shop/pricing.py", "total", "subtotal").status == "invalid"
+        assert not work.get_diff().output
+        assert work.replace_text(
+            "shop/pricing.py",
+            "percentage_discount(unit_price, percent)",
+            "percentage_discount(total, percent)",
+        ).ok
+        candidate = work.submit()
+        clone = work.fork("independent")
+        assert clone.apply_patch(candidate.diff.replace("@@ -3,4 +3,4 @@", "@@ -3,99 +3,99 @@")).ok
+        assert clone.submit().diff == candidate.diff
+        with pytest.raises(ValueError):
+            clone.replace_text("../fix.diff", "a", "b")
+
+
+def test_workflow_next_repair_receives_the_rejected_edit(monkeypatch, tmp_path):
+    from debugmas.experiment import repo_smoke
+    from debugmas.llm.fake import FakeLLM
+
+    fx = (FIXTURE / "fix.diff").read_text()
+    chat = FakeLLM(
+        [
+            {"content": "Check the discount subtotal."},
+            {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": "not a Git diff"}}]},
+            {"content": "The edit was rejected."},
+            {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": fx}}]},
+            {"content": "Patched."},
+            {"content": "ACCEPT"},
+        ]
+    )
+    monkeypatch.setattr(repo_smoke, "_model", lambda *_args: chat)
+    result, passed = repo_smoke.smoke("workflow", tmp_path)
+    assert passed and result.final_patch is not None
+    assert "previous repair did not produce a patch" in chat.calls[3]["messages"][-1]["content"]
+    assert "No valid patches" in chat.calls[3]["messages"][-1]["content"]

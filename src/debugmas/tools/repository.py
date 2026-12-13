@@ -23,6 +23,11 @@ _TOOLS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
         {"path": _STRING, "start": _LINE, "end": _LINE},
         ("path",),
     ),
+    "replace_text": (
+        "Replace exactly one occurrence of an existing UTF-8 text block in a file.",
+        {"path": _STRING, "old": _STRING, "new": _STRING},
+        ("path", "old", "new"),
+    ),
     "apply_patch": ("Apply a unified diff to the working copy.", {"diff": _STRING}, ("diff",)),
     "get_diff": ("Show changes from the initial revision.", {}, ()),
     "run_public_tests": (

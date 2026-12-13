@@ -33,7 +33,7 @@ def _model(solver: str, fix: str, task_id: str) -> FakeLLM:
             [
                 _call("search", query="percentage_discount"),
                 {"content": "The discount uses the unit price rather than the subtotal."},
-                _call("apply_patch", diff=fix),
+                _call("apply_patch", diff=f"```diff\n{fix}```"),
                 {"content": "Patched shop/pricing.py."},
                 {"content": "ACCEPT"},
             ]
@@ -42,7 +42,12 @@ def _model(solver: str, fix: str, task_id: str) -> FakeLLM:
         return FakeLLM(
             [
                 _call("read_file", path="shop/pricing.py"),
-                _call("apply_patch", diff=fix),
+                _call(
+                    "replace_text",
+                    path="shop/pricing.py",
+                    old="percentage_discount(unit_price, percent)",
+                    new="percentage_discount(total, percent)",
+                ),
                 _call("run_public_tests"),
                 _call("submit"),
                 {"content": "The discount now uses the subtotal."},

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import replace
 
@@ -82,6 +83,7 @@ class Workflow:
         location = stage("locate", initial, ("list_files", "search", "read_file"), 5)
         usage = location.usage
         checks = f"Baseline checks ({base.status}):\n{base.output}"
+        last_check = checks
         status = location.status
         for _ in range(self.cfg.max_attempts):
             if status in {"llm_error", "timeout", "budget_limit"} or ctx.budget.exhausted():
@@ -95,16 +97,31 @@ class Workflow:
             repair = stage(
                 "repair",
                 repair_input,
-                ("read_file", "apply_patch", "get_diff", "run_reproducer"),
+                ("read_file", "replace_text", "apply_patch", "get_diff", "run_reproducer"),
                 5,
             )
             usage += repair.usage
             status = repair.status
             try:
                 patch = replace(workspace.submit(), author="workflow_repair")
-            except ValueError:
-                continue
-            if candidates and candidates[-1].snapshot_id == patch.snapshot_id:
+                if candidates and candidates[-1].snapshot_id == patch.snapshot_id:
+                    raise ValueError("The candidate did not change.")
+            except ValueError as exc:
+                feedback = []
+                for message in repair.history:
+                    if message["role"] != "tool":
+                        continue
+                    try:
+                        observation = json.loads(message["content"])
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(observation, dict) and observation.get("status") == "invalid":
+                        feedback.append(observation.get("output", ""))
+                failed_edit = render(
+                    load_prompt("repo_workflow_failed_edit.md"),
+                    reason="\n".join(feedback[-2:])[:800] or str(exc),
+                )
+                checks = f"{last_check}\n{failed_edit}"
                 continue
             candidates.append(patch)
             submitted(ctx.tracer, patch)
@@ -123,6 +140,7 @@ class Workflow:
             usage += review.usage
             status = review.status
             checks += f"\nReview:\n{review.content}"
+            last_check = checks
             if (
                 tested.status in {"ok", "no_tests"}
                 and review.status == "complete"

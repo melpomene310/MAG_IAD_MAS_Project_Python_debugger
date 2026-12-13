@@ -3,5 +3,5 @@
 Diagnostic notes
 {{finding}}
 
-Check results and prior review
+Check results and feedback from previous attempts
 {{checks}}

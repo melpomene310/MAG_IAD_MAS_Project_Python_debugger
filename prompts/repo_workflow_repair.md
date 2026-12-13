@@ -1,2 +1,2 @@
-Implement an applicable unified diff for the reported behavior with apply_patch. Use read_file when needed.
-Consider test or review feedback from prior attempts. Leave this stage with a complete candidate in the working copy.
+Implement the repair in the working copy. For an existing file, read the current text and use replace_text with an exact block that occurs once. Use apply_patch for new files or a complete Git unified diff.
+Check the tool result before finishing. If the edit was rejected, read the current file and correct the edit instead of resending the same input. Consider previous checks and leave the working copy with a complete candidate.

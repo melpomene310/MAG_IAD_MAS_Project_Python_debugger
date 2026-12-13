@@ -214,7 +214,9 @@ def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_pa
             assert destination == "/tests/"
 
         def read_output(self, path):
-            return {"/logs/verifier/reward.txt": "1\n", "/logs/verifier/output.json": "{}"}.get(path)
+            return {"/logs/verifier/reward.txt": "1\n", "/logs/verifier/output.json": "{}"}.get(
+                path
+            )
 
     def verify(container, *_args):
         assert container.prepared
@@ -222,7 +224,13 @@ def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_pa
 
     monkeypatch.setattr(repo_grader, "bounded_check", verify)
     task = PreparedRepo(
-        PRO, "test-one", "org/project", "revision", "Fix the issue.",
-        ContainerSpec("local", "/workspace"), None, tmp_path,
+        PRO,
+        "test-one",
+        "org/project",
+        "revision",
+        "Fix the issue.",
+        ContainerSpec("local", "/workspace"),
+        None,
+        tmp_path,
     )
     assert repo_grader._harbor(task, ContainerProbe()) == repo_grader.Grade("graded", True, "{}")
