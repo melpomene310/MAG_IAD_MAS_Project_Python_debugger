@@ -1,0 +1,40 @@
+{
+  "task_id": "repo_mini_discount",
+  "solver": "mas_blackboard_no_reserve",
+  "status": "submitted",
+  "first_patch": {
+    "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+    "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+    "author": "developer",
+    "step": 8
+  },
+  "final_patch": {
+    "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+    "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+    "author": "developer",
+    "step": 8
+  },
+  "candidates": [
+    {
+      "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+      "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+      "author": "developer",
+      "step": 8
+    }
+  ],
+  "usage": {
+    "input": 1200,
+    "output": 600,
+    "reasoning": 0,
+    "cached_input": 0,
+    "calls": 12,
+    "failed_calls": 0,
+    "calls_without_usage": 0,
+    "failed_without_usage": 0,
+    "cache_hits": 0
+  },
+  "wall_time_s": 6.14756057899649,
+  "trace_id": "repo_smoke_506768fffd2d",
+  "error": null,
+  "fixture_success": true
+}

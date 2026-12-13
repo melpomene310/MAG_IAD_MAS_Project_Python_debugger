@@ -1,3 +1,3 @@
-"""Мультиагентные решатели (docs/spec.md, раздел 9)."""
+"""Регистрация мультиагентных решателей DebugMAS."""
 
-from debugmas.solvers.mas import sequential  # noqa: F401
+from debugmas.solvers.mas import blackboard, debate, sequential  # noqa: F401

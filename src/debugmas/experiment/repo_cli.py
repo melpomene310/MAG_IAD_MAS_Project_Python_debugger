@@ -30,6 +30,7 @@ def add_run_options(parser, *, final: bool) -> None:
     if final:
         parser.add_argument("--fetch-missing", action="store_true")
     else:
+        mode.add_argument("--local-model", metavar="OLLAMA_ID")
         parser.add_argument("--config", required=True)
     parser.add_argument("--solvers", nargs="+", choices=MATRIX, default=MATRIX[:2])
 
@@ -92,8 +93,11 @@ def run_command(args, *, final: bool) -> int:
             if args.validated_out is not None:
                 write_validation(manifest, args.validated_out, checks)
             return 0 if all(check["validated"] for check in checks) else 1
-        if not (args.run_tag and args.max_usd is not None):
-            raise ValueError("Provide --run-tag and --max-usd for a live run.")
+        local_model = getattr(args, "local_model", None)
+        if not args.run_tag or (not local_model and args.max_usd is None):
+            raise ValueError("Provide --run-tag and specify --max-usd for a paid run.")
+        if local_model and args.max_usd is not None:
+            raise ValueError("Local Ollama runs do not use --max-usd.")
         selected = tuple(name for name in MATRIX if name in args.solvers)
         if final and len(set(selected).intersection(DEBATE)) == 1:
             raise ValueError("Run both Debate modes together to share the initial candidates.")
@@ -107,6 +111,7 @@ def run_command(args, *, final: bool) -> int:
             solvers=selected,
             repeats=repeats,
             resume_from=args.resume_from,
+            local_model=local_model,
         )
         print(f"Results: {out}")
         return 2 if (out / "stop_reason.txt").exists() else 0

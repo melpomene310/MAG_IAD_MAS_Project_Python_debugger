@@ -37,14 +37,41 @@ class Runtime:
         *,
         max_output: int = 16384,
         keep_tool_results: int = 6,
+        local_model: bool = False,
     ) -> None:
         self.model = model
         self.budget = budget
         self.tracer = tracer
         self.max_output = max_output
+        self.local_model = local_model
         self.keep_tool_results = max(1, keep_tool_results)
 
     def run(
+        self,
+        *,
+        role: str,
+        prompt: str,
+        instruction: str,
+        workspace: RepoWorkspace,
+        tools: tuple[str, ...],
+        max_calls: int,
+        token_limit: int | None = None,
+        time_limit_s: float | None = None,
+        history: list[dict[str, Any]] | None = None,
+    ) -> AgentResponse:
+        with self.budget.time_box(time_limit_s):
+            return self._run(
+                role=role,
+                prompt=prompt,
+                instruction=instruction,
+                workspace=workspace,
+                tools=tools,
+                max_calls=max_calls,
+                token_limit=token_limit,
+                history=history,
+            )
+
+    def _run(
         self,
         *,
         role: str,
@@ -150,7 +177,7 @@ class Runtime:
                         args = json.loads(call.arguments)
                     except (TypeError, ValueError):
                         args = None
-                    result, patch = invoke(workspace, call.name, args)
+                    result, patch = invoke(workspace, call.name, args, local_model=self.local_model)
                     if call.name in _EDIT and result["ok"]:
                         checks.clear()
                         idle = 0

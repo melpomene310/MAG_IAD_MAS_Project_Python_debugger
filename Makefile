@@ -26,8 +26,9 @@ RUNS ?=
 RUN_TAG ?=
 TASK ?=
 ARGS ?=
+REPO_SOLVERS := workflow single_agent mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review
 
-.PHONY: build shell data split test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-report run final report case lock
+.PHONY: build shell data split test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-report run final report case lock deepseek-dev
 
 build:
 	$(COMPOSE) build
@@ -73,8 +74,9 @@ repo-docker-smoke:
 	$(REPO_PY) repo-smoke --docker --solver $(REPO_SOLVER)
 
 repo-trace-examples:
-	$(REPO_PY) repo-smoke --docker --solver workflow
-	$(REPO_PY) repo-smoke --docker --solver single_agent
+	@for solver in $(REPO_SOLVERS); do \
+		$(REPO_PY) repo-smoke --docker --solver "$$solver" || exit; \
+	done
 	$(DC) python scripts/export_repo_trace_examples.py $(ARGS)
 
 repo-dev:
@@ -82,6 +84,9 @@ repo-dev:
 
 repo-report:
 	$(PY) repo-report $(ARGS)
+
+deepseek-dev:
+	$(MAKE) repo-dev REPO_CONFIG=configs/repo/deepseek_small.yaml
 
 run:
 	$(PY) run --config $(CONFIG) --split $(SPLIT) $(ARGS)

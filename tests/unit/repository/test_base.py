@@ -5,6 +5,7 @@ import pytest
 from debugmas.experiment.repo_smoke import FIXTURE, smoke
 from debugmas.runtime.budget import Budget
 from debugmas.sandbox.repo_fixture import FixtureWorkspaces
+from debugmas.tools.repository import invoke
 
 
 @pytest.mark.parametrize("solver", ["repo_example", "workflow", "single_agent"])
@@ -162,3 +163,42 @@ def test_workflow_keeps_candidate_when_green_checks_do_not_cover_defect(
     assert "Original public checks\nok\nUnrelated public tests passed." in review
     assert "Candidate public checks\nok\nUnrelated public tests passed." in review
     assert result.final_patch is not None
+
+
+def test_optional_null_allowed_only_for_local_models_and_required_arguments_still_validate():
+    fix = (FIXTURE / "fix.diff").read_text()
+    with FixtureWorkspaces(FIXTURE / "project", fix) as fixtures:
+        work = fixtures.create()
+        args = {"path": "shop/pricing.py", "start": None, "end": None}
+        strict, _ = invoke(work, "read_file", args)
+        assert strict == {"ok": False, "status": "invalid", "output": "Invalid tool arguments."}
+        result, _ = invoke(work, "read_file", args, local_model=True)
+        assert result["ok"] and "percentage_discount" in result["output"]
+        missing, _ = invoke(work, "read_file", {"end": None}, local_model=True)
+        invalid, _ = invoke(work, "read_file", {"path": None}, local_model=True)
+        assert missing["status"] == invalid["status"] == "invalid"
+        assert "path" in missing["output"] and "path" in invalid["output"]
+
+
+def test_apply_patch_normalizes_hunk_counts_and_requires_matching_context():
+    fix = (FIXTURE / "fix.diff").read_text()
+    almost_valid = fix.replace("@@ -3,4 +3,4 @@", "@@ -3,9 +3,2 @@").rstrip("\n")
+    with FixtureWorkspaces(FIXTURE / "project", fix) as fixtures:
+        work = fixtures.create()
+        assert not work.apply_patch(
+            almost_valid.replace("total = unit_price", "total = missing")
+        ).ok
+        assert work.get_diff().output == ""
+        assert work.apply_patch(almost_valid).ok
+        assert work.run_public_tests().ok
+
+
+def test_docker_smoke_uses_the_container_verdict_for_an_alternative_patch(monkeypatch, tmp_path):
+    from debugmas.contracts.repository import PatchSnapshot, RepoResult
+    from debugmas.experiment import repo_smoke
+
+    alternative = PatchSnapshot("alt", "An alternative verified patch.", "example", 1)
+    result = RepoResult("repo_mini_discount", "repo_example", "submitted", final_patch=alternative)
+    monkeypatch.setattr(repo_smoke, "_docker_smoke", lambda *_: result)
+    saved, passed = repo_smoke.smoke("repo_example", tmp_path, docker=True)
+    assert passed and saved.final_patch == alternative

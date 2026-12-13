@@ -78,15 +78,28 @@ def _valid(value: Any, schema: dict[str, Any]) -> bool:
 
 
 def invoke(
-    workspace: RepoWorkspace, name: str, args: Any
+    workspace: RepoWorkspace, name: str, args: Any, *, local_model: bool = False
 ) -> tuple[dict[str, Any], PatchSnapshot | None]:
     _, fields, required = _TOOLS[name]
-    if (
-        not isinstance(args, dict)
-        or not set(required).issubset(args)
-        or not all(k in fields and _valid(v, fields[k]) for k, v in args.items())
-    ):
-        return {"ok": False, "status": "invalid", "output": "Invalid tool arguments."}, None
+    error = {"ok": False, "status": "invalid", "output": "Invalid tool arguments."}
+    if not isinstance(args, dict):
+        return error, None
+    # Ollama may fill omitted optional fields with null. Keep the frozen API strict.
+    if local_model:
+        args = {
+            key: value
+            for key, value in args.items()
+            if value is not None or key in required or key not in fields
+        }
+    missing = sorted(set(required) - args.keys())
+    invalid = [
+        key for key, value in args.items() if key not in fields or not _valid(value, fields[key])
+    ]
+    if missing or invalid:
+        if local_model:
+            label = "Missing arguments" if missing else "Unsupported or invalid arguments"
+            error["output"] = f"{label}: {', '.join(missing or sorted(invalid))[:200]}."
+        return error, None
     try:
         result = getattr(workspace, name)(**args)
     except subprocess.TimeoutExpired:

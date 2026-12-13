@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from debugmas.llm.usage import Usage
@@ -20,6 +22,7 @@ class Budget:
     calls: int = field(default=0, init=False)
     unreported_tokens: int = field(default=0, init=False)
     started: float = field(default_factory=time.monotonic, init=False)
+    _stage_deadline: float | None = field(default=None, init=False)
 
     @property
     def tokens_spent(self) -> int:
@@ -35,7 +38,20 @@ class Budget:
 
     @property
     def remaining_time_s(self) -> float:
-        return max(0, self.time_limit_s - (time.monotonic() - self.started))
+        deadline = self.started + self.time_limit_s
+        if self._stage_deadline is not None:
+            deadline = min(deadline, self._stage_deadline)
+        return max(0, deadline - time.monotonic())
+
+    @contextmanager
+    def time_box(self, seconds: float | None) -> Iterator[None]:
+        previous = self._stage_deadline
+        if seconds is not None:
+            self._stage_deadline = time.monotonic() + min(self.remaining_time_s, seconds)
+        try:
+            yield
+        finally:
+            self._stage_deadline = previous
 
     @property
     def remaining_token_fraction(self) -> float:

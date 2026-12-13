@@ -121,6 +121,7 @@ def _from_smith(row: dict[str, Any], root: Path) -> PreparedRepo:
             tuple(row.get("public_tests", ())),
             archive,
             source["patch"],
+            conda_env=row.get("conda_env", None if archive else "testbed"),
         ),
         ref,
         None,

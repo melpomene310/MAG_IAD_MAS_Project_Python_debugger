@@ -1,0 +1,17 @@
+results_dir: results
+max_attempts: 3
+max_steps: 30
+max_tokens_per_task: 100000
+task_timeout_s: 600
+llm:
+  model: deepseek/deepseek-v4.1-flash-1017
+  temperature: 0
+  reasoning: {enabled: false}
+  max_output_tokens: 4096
+  timeout_s: 90
+  max_retries: 0
+  cache_enabled: false
+  openrouter_limits:
+    provider: sail-research/fp4
+    prompt: 0.075
+    completion: 0.30

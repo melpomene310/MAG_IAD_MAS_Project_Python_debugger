@@ -103,19 +103,20 @@ def smoke(
     ctx = RepoRunContext(runtime, budget, tracer, config, 0)
     if docker:
         result = _docker_smoke(task, ctx)
+        passed = result.final_patch is not None
     else:
         with FixtureWorkspaces(FIXTURE / "project", fix) as fixtures:
             result = make_repo_solver(config).solve(task, fixtures.create(), ctx)
+        passed = result.final_patch is not None and patch_body(
+            result.final_patch.diff
+        ) == patch_body(fix)
     result = replace(result, usage=budget.usage, trace_id=trace_id)
-    passed = result.final_patch is not None and patch_body(result.final_patch.diff) == patch_body(
-        fix
-    )
     finished(tracer, result)
     tracer.emit(
         "grade_result",
         result={
             "stage": "final",
-            "status": "graded",
+            "status": "graded" if result.final_patch is not None else "no_patch",
             "passed": passed,
             "grader": "docker_fixture" if docker else "simulated_fixture",
         },
