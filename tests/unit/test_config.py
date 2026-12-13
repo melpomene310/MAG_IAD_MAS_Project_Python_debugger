@@ -3,6 +3,7 @@ from debugmas.config import (
     Settings,
     model_interface_hash,
     parse_overrides,
+    render,
     resolve_llm,
     resolved_config_dict,
 )
@@ -60,3 +61,14 @@ def test_selected_profile_replaces_default_env_file(tmp_path, monkeypatch):
     assert settings.model == "local-test"
     assert settings.openai_api_key == "private-test-value"
     assert "private-test-value" not in str(resolved_config_dict(ExperimentConfig(), settings))
+
+
+def test_render_does_not_replace_placeholder_inside_inserted_text():
+    assert (
+        render(
+            "{{issue}}\n{{tree}}\n{{unknown}}",
+            issue="Preserve the literal {{tree}}.",
+            tree="shop/cart.py",
+        )
+        == "Preserve the literal {{tree}}.\nshop/cart.py\n{{unknown}}"
+    )

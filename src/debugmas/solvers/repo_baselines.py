@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import replace
+from typing import Any
 
 from debugmas.config import ExperimentConfig, load_prompt, render
 from debugmas.contracts.repository import (
@@ -13,9 +14,15 @@ from debugmas.contracts.repository import (
     RepoRunContext,
     RepoTask,
     RepoWorkspace,
+    ToolResult,
 )
 from debugmas.experiment.repo_trace import submitted
-from debugmas.solvers.repository import initial_instruction, register_repo_solver, solver_result
+from debugmas.solvers.repository import (
+    initial_instruction,
+    register_repo_solver,
+    repository_prompt,
+    solver_result,
+)
 from debugmas.tools.repository import REPO_TOOLS
 
 
@@ -28,7 +35,7 @@ class ExampleSolver:
         started = time.monotonic()
         response = ctx.runtime.run(
             role="example",
-            prompt=load_prompt("repo_single.md"),
+            prompt=repository_prompt("repo_single.md"),
             instruction=initial_instruction(task),
             workspace=workspace,
             tools=REPO_TOOLS,
@@ -48,7 +55,7 @@ class SingleAgent:
         started = time.monotonic()
         response = ctx.runtime.run(
             role="single_agent",
-            prompt=load_prompt("repo_single.md"),
+            prompt=repository_prompt("repo_single.md"),
             instruction=initial_instruction(task),
             workspace=workspace,
             tools=REPO_TOOLS,
@@ -59,6 +66,33 @@ class SingleAgent:
         return result
 
 
+def _excerpt(text: str, max_chars: int) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + "\n[Output truncated.]"
+
+
+def _checks(result: ToolResult) -> str:
+    return f"{result.status}\n{_excerpt(result.output, 1600)}"
+
+
+def _tool_outputs(history: list[dict[str, Any]], status: str) -> list[str]:
+    outputs = []
+    for message in history:
+        if message["role"] != "tool":
+            continue
+        try:
+            observation = json.loads(message["content"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(observation, dict) or observation.get("status") != status:
+            continue
+        output = observation.get("output")
+        if isinstance(output, str) and output.strip():
+            outputs.append(output)
+    return outputs
+
+
 @register_repo_solver("workflow")
 class Workflow:
     def __init__(self, cfg: ExperimentConfig) -> None:
@@ -66,33 +100,56 @@ class Workflow:
 
     def solve(self, task: RepoTask, workspace: RepoWorkspace, ctx: RepoRunContext) -> RepoResult:
         started = time.monotonic()
-        base = workspace.run_public_tests()
+        baseline = _checks(workspace.run_public_tests())
         initial = initial_instruction(task)
         candidates: list[PatchSnapshot] = []
 
-        def stage(name: str, instruction: str, tools: tuple[str, ...], max_calls: int):
+        def stage(
+            name: str,
+            instruction: str,
+            tools: tuple[str, ...],
+            max_calls: int,
+            *,
+            history: list[dict[str, Any]] | None = None,
+        ):
             return ctx.runtime.run(
                 role=f"workflow_{name}",
-                prompt=load_prompt(f"repo_workflow_{name}.md"),
+                prompt=repository_prompt(f"repo_workflow_{name}.md"),
                 instruction=instruction,
                 workspace=workspace,
                 tools=tools,
                 max_calls=max_calls,
+                history=history,
             )
 
-        location = stage("locate", initial, ("list_files", "search", "read_file"), 5)
+        location = stage("locate", initial, ("list_files", "search", "read_file"), 4)
         usage = location.usage
-        checks = f"Baseline checks ({base.status}):\n{base.output}"
-        last_check = checks
+        finding = location.content.strip()
         status = location.status
+        if status == "call_limit" and not ctx.budget.exhausted():
+            summary = stage(
+                "locate",
+                load_prompt("repo_workflow_locate_finalize.md"),
+                (),
+                1,
+                history=location.history,
+            )
+            usage += summary.usage
+            finding = summary.content.strip() or finding
+        if not finding:
+            observations = _tool_outputs(location.history, "ok")[-2:]
+            finding = "\n\n".join(_excerpt(item, 600) for item in observations)
+
+        feedback = last_review = ""
         for _ in range(self.cfg.max_attempts):
             if status in {"llm_error", "timeout", "budget_limit"} or ctx.budget.exhausted():
                 break
             repair_input = render(
                 load_prompt("repo_workflow_input.md"),
                 task=initial,
-                finding=location.content,
-                checks=checks,
+                finding=finding,
+                baseline=baseline,
+                feedback=feedback,
             )
             repair = stage(
                 "repair",
@@ -107,21 +164,12 @@ class Workflow:
                 if candidates and candidates[-1].snapshot_id == patch.snapshot_id:
                     raise ValueError("The candidate did not change.")
             except ValueError as exc:
-                feedback = []
-                for message in repair.history:
-                    if message["role"] != "tool":
-                        continue
-                    try:
-                        observation = json.loads(message["content"])
-                    except (TypeError, ValueError):
-                        continue
-                    if isinstance(observation, dict) and observation.get("status") == "invalid":
-                        feedback.append(observation.get("output", ""))
+                errors = _tool_outputs(repair.history, "invalid")[-2:]
                 failed_edit = render(
                     load_prompt("repo_workflow_failed_edit.md"),
-                    reason="\n".join(feedback[-2:])[:800] or str(exc),
+                    reason=_excerpt("\n".join(errors), 800) if errors else str(exc),
                 )
-                checks = f"{last_check}\n{failed_edit}"
+                feedback = "\n\n".join(part for part in (last_review, failed_edit) if part)
                 continue
             candidates.append(patch)
             submitted(ctx.tracer, patch)
@@ -129,24 +177,26 @@ class Workflow:
                 status = "budget_limit"
                 break
             tested = workspace.run_public_tests()
-            checks = f"Public checks ({tested.status}):\n{tested.output}"
+            checks = _checks(tested)
             review_input = render(
-                load_prompt("repo_workflow_input.md"),
+                load_prompt("repo_workflow_review_input.md"),
                 task=initial,
-                finding=location.content,
+                diff=_excerpt(patch.diff, 4000),
+                baseline=baseline,
                 checks=checks,
             )
             review = stage("review", review_input, ("get_diff", "read_file", "run_reproducer"), 3)
             usage += review.usage
             status = review.status
-            checks += f"\nReview:\n{review.content}"
-            last_check = checks
-            if (
-                tested.status in {"ok", "no_tests"}
-                and review.status == "complete"
-                and review.content.strip() == "ACCEPT"
-            ):
-                break
+            feedback = last_review = f"{checks}\n\n{_excerpt(review.content, 900)}"
+            verdict_line = review.content.strip().partition("\n")[0]
+            verdict = (verdict_line.split(maxsplit=1) or [""])[0].removesuffix(":")
+            if review.status == "complete":
+                if verdict == "ACCEPT" and tested.status in {"ok", "no_tests"}:
+                    break
+                if verdict == "UNVERIFIED" and tested.status != "tests_failed":
+                    status = "review_unverified"
+                    break
         result = solver_result(task, ctx, candidates, started, status)
         result.usage = usage
         return result

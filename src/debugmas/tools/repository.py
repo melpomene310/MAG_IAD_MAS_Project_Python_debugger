@@ -14,21 +14,21 @@ _LINE = {"type": "integer", "minimum": 1}
 _TOOLS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
     "list_files": ("List project files under an optional relative path.", {"path": _STRING}, ()),
     "search": (
-        "Find a literal string in project files.",
+        "Find one literal string in project files. Use a simple symbol or text fragment.",
         {"query": _STRING, "path": _STRING},
         ("query",),
     ),
     "read_file": (
-        "Read an inclusive line range from a relative path.",
+        "Read a relative file path with optional inclusive, 1-based line bounds.",
         {"path": _STRING, "start": _LINE, "end": _LINE},
         ("path",),
     ),
     "replace_text": (
-        "Replace exactly one occurrence of an existing UTF-8 text block in a file.",
+        "Replace one exact UTF-8 text block from the current file, including its indentation.",
         {"path": _STRING, "old": _STRING, "new": _STRING},
         ("path", "old", "new"),
     ),
-    "apply_patch": ("Apply a unified diff to the working copy.", {"diff": _STRING}, ("diff",)),
+    "apply_patch": ("Apply a Git unified diff to the working copy.", {"diff": _STRING}, ("diff",)),
     "get_diff": ("Show changes from the initial revision.", {}, ()),
     "run_public_tests": (
         "Run the configured public tests, optionally by test target.",
@@ -36,7 +36,7 @@ _TOOLS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
         (),
     ),
     "run_reproducer": (
-        "Run a temporary Python reproducer in the sandbox.",
+        "Run temporary Python against the current working tree. A nonzero exit indicates failure.",
         {"code": _STRING},
         ("code",),
     ),

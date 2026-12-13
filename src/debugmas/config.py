@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -235,7 +236,9 @@ def load_prompt(name: str) -> str:
 
 
 def render(template: str, **values: str) -> str:
-    """Подстановка `{{name}}` (код содержит фигурные скобки, поэтому не str.format)."""
-    for k, v in values.items():
-        template = template.replace("{{" + k + "}}", v)
-    return template
+    """Подстановка `{{name}}` в шаблоне без обработки вставленного текста."""
+    return re.sub(
+        r"\{\{([a-zA-Z_][a-zA-Z_0-9]*)\}\}",
+        lambda match: values.get(match[1], match[0]),
+        template,
+    )

@@ -1,2 +1,3 @@
-Implement the repair in the working copy. For an existing file, read the current text and use replace_text with an exact block that occurs once. Use apply_patch for new files or a complete Git unified diff.
-Check the tool result before finishing. If the edit was rejected, read the current file and correct the edit instead of resending the same input. Consider previous checks and leave the working copy with a complete candidate.
+Make and verify a focused edit in the working copy. Use the diagnostic notes as a starting point and confirm the current target text with a tool. Examine the result of each edit. Apply previous feedback when it identifies a concrete problem. If the repair needs a focused check, distinguish the old and expected behavior.
+
+Leave the working copy with the candidate you want evaluated. Finish with one sentence describing the actual change or the blocker. The workflow saves and checks the candidate after your turn.

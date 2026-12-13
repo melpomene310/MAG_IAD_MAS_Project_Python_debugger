@@ -1,2 +1,3 @@
-Check the current diff against the issue and the public test report. When tests are green on the original code, check the reported behavior explicitly.
-Reply with ACCEPT on its own if the change meets the issue, or describe one concrete reason the patch needs revision.
+Review the candidate diff against the issue and the public evidence. Compare the original and candidate check statuses. An already passing or unavailable public suite does not establish that the issue was fixed. When evidence is incomplete, inspect the relevant code or run a targeted reproducer if it will resolve the uncertainty.
+
+Return exactly one verdict on the first line. Use ACCEPT when the evidence supports the fix. Use REVISE followed by a specific defect, regression or unmet requirement. Use UNVERIFIED followed by the missing evidence when you cannot identify a concrete edit to request. Leave the working copy unchanged.

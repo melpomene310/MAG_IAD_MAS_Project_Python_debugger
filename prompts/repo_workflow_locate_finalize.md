@@ -1,0 +1,1 @@
+Finish the investigation. Use the observations already in this conversation. Give the relevant path and symbol, the observed behavior, and the most useful next step. Say what is still uncertain. Return the notes as text in at most three short bullets.

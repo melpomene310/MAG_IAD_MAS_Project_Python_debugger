@@ -88,5 +88,77 @@ def test_workflow_next_repair_receives_the_rejected_edit(monkeypatch, tmp_path):
     monkeypatch.setattr(repo_smoke, "_model", lambda *_args: chat)
     result, passed = repo_smoke.smoke("workflow", tmp_path)
     assert passed and result.final_patch is not None
-    assert "previous repair did not produce a patch" in chat.calls[3]["messages"][-1]["content"]
+    assert (
+        "previous repair did not produce a new candidate"
+        in chat.calls[3]["messages"][-1]["content"]
+    )
     assert "No valid patches" in chat.calls[3]["messages"][-1]["content"]
+
+
+def test_workflow_reserves_locator_handoff_and_shows_current_diff(monkeypatch, tmp_path):
+    from debugmas.experiment import repo_smoke
+    from debugmas.llm.fake import FakeLLM
+
+    fx = (FIXTURE / "fix.diff").read_text()
+    chat = FakeLLM(
+        [
+            {"tool_calls": [{"name": "read_file", "arguments": {"path": "shop/pricing.py"}}]}
+            for _ in range(4)
+        ]
+        + [
+            {"content": "The discount uses the unit price in shop/pricing.py."},
+            {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": fx}}]},
+            {"content": "Patched the subtotal calculation."},
+            {"content": "ACCEPT"},
+        ]
+    )
+    monkeypatch.setattr(repo_smoke, "_model", lambda *_args: chat)
+    result, passed = repo_smoke.smoke("workflow", tmp_path)
+
+    assert passed and result.final_patch is not None
+    assert len(chat.calls) == 8
+    handoff = chat.calls[4]
+    assert handoff["tools"] == []
+    assert handoff["messages"][-2]["role"] == "tool"
+    assert "Finish the investigation" in handoff["messages"][-1]["content"]
+    assert "uses the unit price in shop/pricing.py" in chat.calls[5]["messages"][-1]["content"]
+    review = chat.calls[7]["messages"][-1]["content"]
+    assert "Original public checks\ntests_failed" in review
+    assert "Candidate public checks\nok" in review
+    assert "+    return total - percentage_discount(total, percent)" in review
+
+
+@pytest.mark.parametrize("separator", [" ", ": "])
+def test_workflow_keeps_candidate_when_green_checks_do_not_cover_defect(
+    monkeypatch, tmp_path, separator
+):
+    from debugmas.contracts.repository import ToolResult
+    from debugmas.experiment import repo_smoke
+    from debugmas.llm.fake import FakeLLM
+
+    create = FixtureWorkspaces.create
+
+    def green_checks(fixtures, name="fixture"):
+        space = create(fixtures, name)
+        space.run_public_tests = lambda: ToolResult(True, "Unrelated public tests passed.", "ok")
+        return space
+
+    monkeypatch.setattr(FixtureWorkspaces, "create", green_checks)
+    patch = (FIXTURE / "fix.diff").read_text()
+    chat = FakeLLM(
+        [
+            {"content": "Read the price calculation."},
+            {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": patch}}]},
+            {"content": "Use the subtotal."},
+            {"content": f"UNVERIFIED{separator}No public check exercises multiple quantities."},
+        ]
+    )
+    monkeypatch.setattr(repo_smoke, "_model", lambda *_args: chat)
+    result, passed = repo_smoke.smoke("workflow", tmp_path)
+    assert passed
+    assert result.status == "review_unverified"
+    assert len(chat.calls) == 4
+    review = chat.calls[-1]["messages"][-1]["content"]
+    assert "Original public checks\nok\nUnrelated public tests passed." in review
+    assert "Candidate public checks\nok\nUnrelated public tests passed." in review
+    assert result.final_patch is not None

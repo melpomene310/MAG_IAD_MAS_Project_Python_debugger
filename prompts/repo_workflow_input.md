@@ -3,5 +3,8 @@
 Diagnostic notes
 {{finding}}
 
-Check results and feedback from previous attempts
-{{checks}}
+Original public checks
+{{baseline}}
+
+Feedback on the previous candidate or edit
+{{feedback}}

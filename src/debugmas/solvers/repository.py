@@ -38,6 +38,11 @@ def make_repo_solver(cfg: ExperimentConfig) -> RepoSolver:
     return _REGISTRY[cfg.solver](cfg)
 
 
+def repository_prompt(role_prompt: str) -> str:
+    """Combine the same repair rules with each solver's role instructions."""
+    return f"{load_prompt('repo_repair_policy.md').strip()}\n\n{load_prompt(role_prompt).strip()}"
+
+
 def initial_instruction(task: RepoTask) -> str:
     return render(
         load_prompt("repo_task.md"),

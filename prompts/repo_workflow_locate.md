@@ -1,1 +1,1 @@
-Identify the existing behavior that causes the reported failure. Use the available search and reading tools and summarize the plausible cause with paths.
+Identify the most likely source of the reported behavior using read-only tools. Prioritize a specific path and symbol. When there is enough evidence for the next step, summarize the observation, the likely cause, and anything that remains uncertain. Keep the handoff to three short bullets. Leave editing and test execution to later stages.
