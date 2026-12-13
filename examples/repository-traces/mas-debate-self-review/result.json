@@ -39,8 +39,8 @@
     "failed_without_usage": 0,
     "cache_hits": 0
   },
-  "wall_time_s": 12.415113310002198,
-  "trace_id": "repo_smoke_5abe9fd5d7d2",
+  "wall_time_s": 12.260613607002597,
+  "trace_id": "repo_smoke_e3e327f41402",
   "error": null,
   "fixture_success": true
 }

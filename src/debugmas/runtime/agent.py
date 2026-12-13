@@ -58,6 +58,7 @@ class Runtime:
         token_limit: int | None = None,
         time_limit_s: float | None = None,
         history: list[dict[str, Any]] | None = None,
+        edit_window: int = 0,
     ) -> AgentResponse:
         with self.budget.time_box(time_limit_s):
             return self._run(
@@ -69,6 +70,7 @@ class Runtime:
                 max_calls=max_calls,
                 token_limit=token_limit,
                 history=history,
+                edit_window=edit_window,
             )
 
     def _run(
@@ -82,11 +84,11 @@ class Runtime:
         max_calls: int,
         token_limit: int | None = None,
         history: list[dict[str, Any]] | None = None,
+        edit_window: int = 0,
     ) -> AgentResponse:
         messages = [{"role": "system", "content": prompt}]
         if history:
             messages.extend(m for m in deepcopy(history) if m["role"] != "system")
-        tool_schemas = schemas(tools)
         start_usage, start_tokens = self.budget.usage, self.budget.tokens_spent
 
         def remaining(role_calls: int) -> dict[str, int]:
@@ -110,7 +112,19 @@ class Runtime:
         checks: Counter[tuple[str, str, str]] = Counter()
         idle = 0
         can_edit = bool(_EDIT.intersection(tools))
+        edited = False
         for index in range(max_calls):
+            available = tools
+            if can_edit and not edited and max_calls - index <= edit_window < max_calls:
+                available = tuple(
+                    t for t in tools if t in _EDIT or t in {"read_file", "get_diff", "submit"}
+                )
+                if max_calls - index == edit_window:
+                    messages.append(
+                        {"role": "user", "content": load_prompt("repo_mas_edit_window.md").strip()}
+                    )
+                    self.tracer.emit("edit_window", agent=role, result={"remaining": edit_window})
+            tool_schemas = schemas(available)
             _trim_history(messages, self.keep_tool_results)
             # Bytes plus message overhead are a conservative proxy until provider usage is known.
             estimated_input = len(
@@ -168,7 +182,7 @@ class Runtime:
                 break
             remind = False
             for call in response.tool_calls:
-                if call.name not in tools:
+                if call.name not in available:
                     result = {"ok": False, "status": "invalid", "output": "Tool is unavailable."}
                 elif self.budget.remaining_time_s <= 0:
                     result = {"ok": False, "status": "timeout", "output": "Episode deadline."}
@@ -179,6 +193,7 @@ class Runtime:
                         args = None
                     result, patch = invoke(workspace, call.name, args, local_model=self.local_model)
                     if call.name in _EDIT and result["ok"]:
+                        edited = True
                         checks.clear()
                         idle = 0
                         remind = False
@@ -212,7 +227,9 @@ class Runtime:
                 messages.append(
                     {"role": "user", "content": load_prompt("repo_repeated_check.md").strip()}
                 )
+        recovered = None
         if not submissions and checkpoint and status in {"budget_limit", "call_limit", "timeout"}:
+            recovered = checkpoint.snapshot_id
             submissions.append(checkpoint)
             self.tracer.emit(
                 "patch_recovered",
@@ -222,5 +239,10 @@ class Runtime:
             )
             submitted(self.tracer, checkpoint)
         return AgentResponse(
-            content, messages, self.budget.usage - start_usage, status, tuple(submissions)
+            content,
+            messages,
+            self.budget.usage - start_usage,
+            status,
+            tuple(submissions),
+            recovered,
         )

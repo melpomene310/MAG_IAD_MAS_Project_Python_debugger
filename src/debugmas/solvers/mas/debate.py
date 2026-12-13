@@ -19,13 +19,20 @@ from debugmas.contracts.repository import (
     RepoWorkspace,
 )
 from debugmas.llm.usage import Usage
-from debugmas.solvers.mas.repo_shared import CHECK, EDIT, public_checks, response_object, run_report
+from debugmas.solvers.mas.repo_shared import (
+    CHECK,
+    EDIT,
+    public_checks,
+    record_restore,
+    response_object,
+    run_report,
+    suite_outcome,
+)
 from debugmas.solvers.repository import initial_instruction, register_repo_solver, repository_prompt
 
 SIDES = ("A", "B")
-# Generate A/B, review A/B, revise A/B, arbitrate. The two review and
-# revision pairs jointly receive 15% for each candidate.
-CUMULATIVE = (30, 60, 70, 80, 85, 90, 100)
+# Generate A/B, review A/B, share the revision budget, then arbitrate.
+CUMULATIVE = (30, 60, 70, 80, 90, 90, 100)
 
 
 @dataclass
@@ -53,6 +60,8 @@ class DebateSolver:
         instruction: str,
         tools: tuple[str, ...],
         history: list[dict[str, Any]] | None = None,
+        pending_revisions: int = 0,
+        needs_arbiter: bool = True,
     ) -> AgentResponse:
         fraction = CUMULATIVE[phase] / 100
         cfg, budget = ctx.config, ctx.budget
@@ -61,9 +70,21 @@ class DebateSolver:
             cfg.max_tokens_per_task - int(cfg.max_tokens_per_task * fraction)
         )
         seconds = budget.remaining_time_s - cfg.task_timeout_s * (1 - fraction)
+        if pending_revisions:
+            # The arbiter makes one tool-free call. Return the other calls to the authors.
+            max_calls = (budget.remaining_calls - int(needs_arbiter)) // pending_revisions
+            if not needs_arbiter:
+                token_limit, seconds = budget.remaining_tokens, budget.remaining_time_s
+            token_limit //= pending_revisions
+            seconds /= pending_revisions
         if max_calls <= 0 or token_limit <= 0 or seconds <= 0:
             return AgentResponse("", [], Usage(), "budget_limit")
-        run = partial(run_report, ctx, decision="revise") if phase in (2, 3) else ctx.runtime.run
+        if phase in (2, 3):
+            run = partial(run_report, ctx, decision="revise")
+        elif phase in (0, 1):
+            run = partial(ctx.runtime.run, edit_window=2)
+        else:
+            run = ctx.runtime.run
         return run(
             role=role,
             prompt=repository_prompt(prompt),
@@ -206,6 +227,9 @@ class DebateSolver:
                 candidate.patch, candidate.history, [*candidate.checks, *checks], report
             )
 
+        pending = sum(
+            1 for c in final_candidates.values() if c.review and c.review["revise"] is True
+        )
         for index, side in enumerate(SIDES):
             if side not in final_candidates or ctx.budget.exhausted():
                 continue
@@ -237,13 +261,17 @@ class DebateSolver:
                     evidence=json.dumps(
                         {
                             "restored_snapshot": candidate.patch.snapshot_id,
+                            "diff": candidate.patch.diff[:8000],
                             "critique": report,
                         }
                     ),
                 ),
                 tools=EDIT,
                 history=candidate.history,
+                pending_revisions=pending,
+                needs_arbiter=len(final_candidates) == 2,
             )
+            pending -= 1
             usage += revised.usage
             patch = revised.submissions[-1] if revised.submissions else candidate.patch
             changed = patch.snapshot_id != candidate.patch.snapshot_id
@@ -267,6 +295,16 @@ class DebateSolver:
                 },
             )
 
+            if (
+                changed
+                and suite_outcome(final_candidates[side].checks) == "tests_failed"
+                and suite_outcome(candidate.checks) == "ok"
+            ):
+                record_restore(
+                    ctx, f"agent_{side.lower()}", patch.snapshot_id, candidate.patch.snapshot_id
+                )
+                final_candidates[side] = candidate
+
         selected = next(iter(final_candidates), None)
         reason = "Fallback to the first available candidate in A/B order."
         if len(final_candidates) == 2 and not ctx.budget.exhausted():
@@ -288,6 +326,17 @@ class DebateSolver:
             side = choice.get("candidate")
             if isinstance(side, str) and side in final_candidates:
                 selected, reason = side, str(choice.get("reason", ""))[:1200]
+        if selected and suite_outcome(final_candidates[selected].checks) == "tests_failed":
+            for other, alternative in final_candidates.items():
+                if suite_outcome(alternative.checks) == "ok":
+                    record_restore(
+                        ctx,
+                        "arbiter",
+                        final_candidates[selected].patch.snapshot_id,
+                        alternative.patch.snapshot_id,
+                    )
+                    selected, reason = other, "Only this candidate passed the same public suite."
+                    break
         final_patch = final_candidates[selected].patch if selected is not None else None
         if final_patch is not None:
             ctx.tracer.emit(

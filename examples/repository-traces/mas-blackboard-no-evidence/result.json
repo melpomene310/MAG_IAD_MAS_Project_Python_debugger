@@ -1,6 +1,6 @@
 {
   "task_id": "repo_mini_discount",
-  "solver": "mas_blackboard_no_reserve",
+  "solver": "mas_blackboard_no_evidence",
   "status": "submitted",
   "first_patch": {
     "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
@@ -33,8 +33,8 @@
     "failed_without_usage": 0,
     "cache_hits": 0
   },
-  "wall_time_s": 6.597864643998037,
-  "trace_id": "repo_smoke_17ec0383121b",
+  "wall_time_s": 6.298665958005586,
+  "trace_id": "repo_smoke_3af82c5a8c6a",
   "error": null,
   "fixture_success": true
 }

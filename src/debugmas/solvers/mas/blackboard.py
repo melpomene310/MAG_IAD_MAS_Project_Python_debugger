@@ -24,8 +24,10 @@ from debugmas.solvers.mas.repo_shared import (
     READ,
     public_checks,
     read_evidence,
+    record_restore,
     response_object,
     run_report,
+    suite_outcome,
 )
 from debugmas.solvers.repository import (
     initial_instruction,
@@ -59,13 +61,16 @@ class Blackboard:
     def current(self) -> str | None:
         return self.patches[-1].snapshot_id if self.patches else None
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self, *, include_research: bool = True) -> dict[str, Any]:
+        def visible(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [item for item in items if include_research or item["role"] not in RESEARCH]
+
         return {
-            "observations": self.observations[-6:],
+            "observations": visible(self.observations[-6:]),
             "review": dict(self.review, stale=self.needs_review) if self.review else None,
             "checks": [
                 dict(check, stale=check["snapshot_id"] != self.current)
-                for check in self.checks[-4:]
+                for check in visible(self.checks[-4:])
             ],
             "patches": [patch.snapshot_id for patch in self.patches],
         }
@@ -92,11 +97,23 @@ class Blackboard:
         ) and observation not in self.observations:
             self.observations.append(observation)
 
+    def record_checks(
+        self, role: str, snapshot_id: str | None, checks: list[dict[str, Any]]
+    ) -> None:
+        for check in checks:
+            item = dict(check, role=role, snapshot_id=snapshot_id)
+            if item not in self.checks:
+                self.checks.append(item)
+
+    def outcome(self, snapshot_id: str | None) -> str | None:
+        return suite_outcome([c for c in self.checks if c["snapshot_id"] == snapshot_id])
+
 
 class BlackboardSolver:
-    def __init__(self, cfg: ExperimentConfig, *, default_reserve: float = 0.40) -> None:
+    def __init__(self, cfg: ExperimentConfig, *, share_research: bool = True) -> None:
         self.cfg = cfg
-        fraction = float(cfg.solver_params.get("reserve_for_repair", default_reserve))
+        self.share_research = share_research
+        fraction = float(cfg.solver_params.get("reserve_for_repair", 0.40))
         if not 0 <= fraction < 1:
             raise ValueError("reserve_for_repair must be in [0, 1).")
         self.reserve = int(cfg.max_tokens_per_task * fraction)
@@ -120,10 +137,28 @@ class BlackboardSolver:
             )
 
         def instruction(assignment: dict[str, Any]) -> str:
+            view = board.summary()
+            if assignment.get("role") == "developer":
+                counts = {
+                    key: sum(item["role"] in RESEARCH for item in view[key])
+                    for key in ("observations", "checks")
+                }
+                if not self.share_research:
+                    view = board.summary(include_research=False)
+                ctx.tracer.emit(
+                    "developer_context",
+                    agent="developer",
+                    result={
+                        "snapshot_id": board.current,
+                        "research_available": sum(counts.values()),
+                        "research_received": sum(counts.values()) if self.share_research else 0,
+                        "share_research": self.share_research,
+                    },
+                )
             return render(
                 load_prompt("repo_blackboard_input.md"),
                 task=original,
-                board=json.dumps(board.summary()),
+                board=json.dumps(view),
                 assignment=json.dumps(assignment),
             )
 
@@ -209,13 +244,13 @@ class BlackboardSolver:
                 assignment["hypothesis"] = hypothesis
             ctx.tracer.emit("role_assigned", agent="coordinator", result=assignment)
             role_workspace = workspace
-            if role in {"reviewer", "reproducer"}:
+            if board.patches or role in {"reviewer", "reproducer"}:
                 role_workspace = workspace.fork(f"blackboard-{role}-{len(board.patches)}")
                 if board.patches and not role_workspace.apply_patch(board.patches[-1].diff).ok:
                     status = "infra_error"
                     break
             run = (
-                ctx.runtime.run
+                partial(ctx.runtime.run, edit_window=2)
                 if role == "developer"
                 else partial(run_report, ctx, decision="accept" if role == "reviewer" else None)
             )
@@ -240,18 +275,21 @@ class BlackboardSolver:
                         previous.snapshot_id == patch.snapshot_id for previous in board.patches
                     ):
                         board.patches.append(patch)
+                    board.record_checks(
+                        role,
+                        patch.snapshot_id,
+                        public_checks(response, snapshot_id=patch.snapshot_id),
+                    )
+            else:
+                board.record_checks(role, board.current, public_checks(response))
             board.note(role, response)
-            if role != "developer":
-                for check in public_checks(response):
-                    item = dict(check, snapshot_id=board.current)
-                    if item not in board.checks:
-                        board.checks.append(item)
             if role == "reviewer":
                 verdict = response_object(response.content).get("accept")
                 valid = status == "complete" and isinstance(verdict, bool)
                 failed = any(
                     item["snapshot_id"] == board.current
-                    and item["status"] in {"tests_failed", "timeout", "infra_error"}
+                    and item["full_suite"]
+                    and item["status"] == "tests_failed"
                     for item in board.checks
                 )
                 board.review = {
@@ -270,6 +308,14 @@ class BlackboardSolver:
         if status == "complete" and not board.patches:
             status = "no_patch"
         result = solver_result(task, ctx, board.patches, start, status)
+        if result.final_patch and board.outcome(board.current) == "tests_failed":
+            for prior in reversed(board.patches[:-1]):
+                if board.outcome(prior.snapshot_id) == "ok":
+                    record_restore(
+                        ctx, "coordinator", result.final_patch.snapshot_id, prior.snapshot_id
+                    )
+                    result.final_patch = prior
+                    break
         result.usage = total_usage
         return result
 
@@ -279,6 +325,6 @@ def _blackboard(cfg: ExperimentConfig) -> BlackboardSolver:
     return BlackboardSolver(cfg)
 
 
-@register_repo_solver("mas_blackboard_no_reserve")
-def _without_reserve(cfg: ExperimentConfig) -> BlackboardSolver:
-    return BlackboardSolver(cfg, default_reserve=0)
+@register_repo_solver("mas_blackboard_no_evidence")
+def _without_research_notes(cfg: ExperimentConfig) -> BlackboardSolver:
+    return BlackboardSolver(cfg, share_research=False)

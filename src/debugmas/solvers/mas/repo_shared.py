@@ -149,7 +149,7 @@ def public_checks(
 ) -> list[dict[str, Any]]:
     checks = []
     snapshot_checks: list[dict[str, Any]] = []
-    for name, _, result in _tool_results(response, history_size):
+    for name, args, result in _tool_results(response, history_size):
         if name in {"replace_text", "apply_patch"} and result.get("ok"):
             checks = []
         if (
@@ -163,8 +163,33 @@ def public_checks(
             checks.append(
                 {
                     "tool": name,
+                    "full_suite": name == "run_public_tests" and not args.get("targets"),
                     "status": result.get("status"),
                     "output": str(result.get("output", ""))[:900],
                 }
             )
-    return snapshot_checks if snapshot_id is not None else checks
+    if snapshot_id is None or response.recovered_snapshot_id == snapshot_id:
+        return checks
+    return snapshot_checks
+
+
+def suite_outcome(checks: list[dict[str, Any]]) -> str | None:
+    """Only consistent results from the configured, unfiltered public command count."""
+    outcomes = {
+        row["status"]
+        for row in checks
+        if row.get("full_suite") and row["status"] in {"ok", "tests_failed"}
+    }
+    return outcomes.pop() if len(outcomes) == 1 else None
+
+
+def record_restore(ctx: RepoRunContext, role: str, rejected: str, selected: str) -> None:
+    ctx.tracer.emit(
+        "candidate_restored",
+        agent=role,
+        result={
+            "rejected_snapshot_id": rejected,
+            "snapshot_id": selected,
+            "reason": "public_test_regression",
+        },
+    )

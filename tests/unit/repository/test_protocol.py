@@ -174,6 +174,14 @@ def test_combining_final_runs_requires_full_coverage_and_matching_protocol(tmp_p
         )
     with pytest.raises(ValueError, match="Incomplete"):
         combine_final_runs([workflow, write_run("mas_blackboard", row=False)], tmp_path / "partial")
+    for path in (workflow, agent):
+        data = json.loads((path / "meta.json").read_text())
+        data["protocol"]["evaluation_inputs_sha256"] = hashlib.sha256(
+            path.name.encode()
+        ).hexdigest()
+        (path / "meta.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="Evaluation inputs differ"):
+        combine_final_runs([workflow, agent], tmp_path / "inputs-mismatch")
 
 
 def test_live_final_manifest_requires_preflight(tmp_path):
@@ -461,6 +469,13 @@ def test_three_metrics_and_independent_cohort(tmp_path):
     assert float(summary["resolution_rate"]) == pytest.approx(1 / 3)
     assert float(summary["patch_rate"]) == pytest.approx(2 / 3)
     assert float(summary["cost_per_success"]) == pytest.approx(0.3)
+    with (tmp_path / "comparison.csv").open() as stream:
+        [comparison] = csv.DictReader(stream)
+    assert float(comparison["first_success"]) == 1
+    assert float(comparison["resolution_rate"]) == pytest.approx(1 / 3)
+    assert float(comparison["mean_tokens"]) == 12
+    assert float(comparison["median_seconds"]) == 1
+    assert float(comparison["cost_per_success"]) == pytest.approx(0.3)
     new = json.loads((tmp_path / "metrics.json").read_text())["new_tasks"][0]
     assert (new["tasks"], new["resolution_rate"], new["patch_rate"]) == (2, 0.5, 1)
     assert new["cost_per_success"] == pytest.approx(0.2)

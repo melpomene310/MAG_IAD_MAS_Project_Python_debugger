@@ -139,6 +139,34 @@ def save_report(rows: list[dict], out: Path, manifest: dict) -> None:
             writer = csv.DictWriter(stream, fieldnames=list(report["summary"][0]))
             writer.writeheader()
             writer.writerows(report["summary"])
+        # Both sets of rows are built in the same loop over dataset/solver groups.
+        with (out / "comparison.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(
+                [
+                    "dataset",
+                    "solver",
+                    "episodes",
+                    "first_success",
+                    "resolution_rate",
+                    "median_seconds",
+                    "mean_tokens",
+                    "cost_per_success",
+                ]
+            )
+            for summary, diagnostics in zip(report["summary"], report["diagnostics"], strict=True):
+                writer.writerow(
+                    [
+                        summary["dataset"],
+                        summary["solver"],
+                        summary["episodes"],
+                        diagnostics["first_success"],
+                        summary["resolution_rate"],
+                        diagnostics["median_seconds"],
+                        diagnostics["total_tokens"] / summary["episodes"],
+                        summary["cost_per_success"],
+                    ]
+                )
 
 
 def combine_final_runs(runs: list[Path], out: Path) -> None:
@@ -146,6 +174,7 @@ def combine_final_runs(runs: list[Path], out: Path) -> None:
         raise ValueError("Provide at least one final run.")
     merged = {}
     reference = None
+    inputs_digest = None
     origins = []
     for path in runs:
         metadata = json.loads((path / "meta.json").read_text())["protocol"]
@@ -155,6 +184,10 @@ def combine_final_runs(runs: list[Path], out: Path) -> None:
             raise ValueError(f"Invalid final manifest in {path}.")
         manifest = json.loads(manifest_bytes)
         configs = metadata["configs"]
+        if current_inputs := metadata.get("evaluation_inputs_sha256"):
+            if inputs_digest is not None and inputs_digest != current_inputs:
+                raise ValueError(f"Evaluation inputs differ in {path}.")
+            inputs_digest = current_inputs
         shared_limits = {
             tuple(
                 config[key]

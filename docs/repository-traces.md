@@ -40,6 +40,11 @@
 | `role_call` | `agent`, `step`, `output_limit` |
 | `llm_call` | `result.content`, `result.tool_calls`, `usage` |
 | `tool_call` | `tool`, `result.status`, `result.output` |
+| `role_assigned` | Роль, причина, лимит вызовов `max_calls`, гипотеза исследования |
+| `role_report` | Статус отдельного вызова без инструментов для завершения отчёта. Если агент ответил сразу, события нет |
+| `blackboard_updated` | `observations` с путями и выдержками `evidence`, `checks`, `review`, `patches` |
+| `review_completed` | Кандидат, автор ревью, `snapshot_id`, статус, `revise`, аргумент и публичные проверки |
+| `candidate_revised` | `changed` и идентификатор версии после рассмотрения замечания |
 | `patch_submitted` | `result.snapshot_id` |
 | `checkpoint_saved`, `checkpoint_restored` | `result.checkpoint_id`, `result.generation_solver` при восстановлении |
 | `task_end` | `result.status`, первый и выбранный идентификаторы патча, `usage` |
@@ -47,4 +52,4 @@
 
 Событие `task_end` показывает, как завершился решатель. Индикатор качества берите из `grade_result` с `stage=final`. Если этого события нет, показывайте статус «ожидается оценка». `infra_error` следует показывать отдельно от отрицательного вердикта `graded`. В версии с учебной задачей качество дополнительно записывается в `result.json` как `fixture_success`.
 
-Для MAS используйте `role_assigned`, `blackboard_updated`, `budget_reserve`, `review_started`, `review_completed`, `candidate_revised` и `arbiter_selected`. Событие сохраняет автора в `agent`. В `result` указывайте следующую роль, идентификатор снимка, режим проверки и ссылку на состояние, когда эти поля применимы. Записанные JSONL в примерах показывают переходы ролей, независимые рабочие копии и оба режима ревью.
+В трассах V2 поле `agent` указывает автора события. Чтобы проверить передачу сведений в Blackboard, найдите первое назначение `developer` и последнее `blackboard_updated` перед ним. Если разработчик назначен сразу, этапа исследования не было. Для Debate сравните `snapshot_id` в `review_completed` и `candidate_revised` для одного кандидата. Разные идентификаторы означают, что замечание относится к предыдущей версии. Значение `revise: null` означает отсутствие вердикта. Событие `developer_context` показывает фактическую передачу записей исследователей. В A1 значение `research_received` равно нулю. Событие `candidate_restored` объясняет, почему при регрессии выбрана ранее проверенная версия.

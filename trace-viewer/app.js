@@ -8,7 +8,7 @@ const descriptions = {
   single_agent: "Autonomous agent: model decisions interleaved with tool calls and submissions.",
   mas_sequential: "Sequential MAS: researcher, fixer, and checker hand work between roles.",
   mas_blackboard: "Blackboard MAS: a coordinator routes specialists using shared evidence.",
-  mas_blackboard_no_reserve: "Blackboard MAS with the repair reserve disabled.",
+  mas_blackboard_no_evidence: "The developer receives the coordinator task without direct access to research notes and checks.",
   mas_debate: "Debate MAS: independent candidates, cross-review, and an arbiter.",
   mas_debate_self_review: "Debate MAS with self-review and the same candidate protocol.",
 };

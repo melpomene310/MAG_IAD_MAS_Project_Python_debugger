@@ -84,6 +84,7 @@ class AgentResponse:
     usage: Usage
     status: str
     submissions: tuple[PatchSnapshot, ...] = ()
+    recovered_snapshot_id: str | None = None
 
 
 class AgentRuntime(Protocol):
@@ -99,6 +100,7 @@ class AgentRuntime(Protocol):
         token_limit: int | None = None,
         time_limit_s: float | None = None,
         history: list[dict[str, Any]] | None = None,
+        edit_window: int = 0,
     ) -> AgentResponse: ...
 
 

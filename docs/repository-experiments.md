@@ -1,48 +1,35 @@
-# Как запустить свой решатель на общей выборке
+# Воспроизведение эксперимента
 
-Все шесть конфигураций доступны в `ak/update`. Общие файлы `configs/repo/experiment.yaml` и `configs/repo/final-tasks.json` задают 15 задач, один повтор и одинаковые ограничения. Состав и правила оценки описаны в [протоколе](spec.md). Запуски с прежним манифестом на 10 задачах или другими лимитами в эту таблицу не входят.
+Демонстрации запускаются без ключей по [README](../README.md). Для анализа сохранённого эксперимента достаточно открыть `comparison.csv`, а для поэпизодного просмотра — выбрать в [Trace Explorer](../trace-viewer/index.html) каталог с `trace.jsonl`. Строка `tasks.jsonl` содержит данные одного эпизода и оба вердикта.
 
-## Один раз на каждой машине
+## Пять задач разработки
 
-Запускайте команды из корня репозитория в Linux или WSL с Docker Compose. Доступ к Docker нужен для создания временных изолированных рабочих копий. Скачивание задач и проверка среды не требуют ключа модели.
+Для повторного запуска нужны локальные источники SWE-smith, указанные в `manifest.json`, и соответствующие образы Docker. Пути к файлам задаются относительно манифеста. В рабочем окружении манифест находится в `.cache/repo-dev-pilot-final.json`. Проверка без API выполняется так
 
 ```bash
-make build
+make repo-dev ARGS="--manifest .cache/repo-dev-pilot-final.json --check-only"
+```
+
+Следующая команда платная. Нужен ключ OpenRouter в переменной `OPENAI_API_KEY` локального файла `.env`. Укажите отдельный тег и согласованный бюджет в `DEV_BUDGET_USD`.
+
+```bash
+make repo-dev ARGS="--manifest .cache/repo-dev-pilot-final.json --live --max-usd ${DEV_BUDGET_USD} --run-tag dev-six --solvers workflow single_agent mas_blackboard mas_blackboard_no_evidence mas_debate mas_debate_self_review"
+```
+
+Оба режима Debate запускайте вместе, чтобы исходные решения были общими. В `results/repository_dev/dev-six/` сохраняются журнал, трассы, исходные состояния, конфигурации, манифест и таблицы. Запуск останавливается, если верхняя оценка следующей группы превышает остаток бюджета.
+
+## Отдельный набор SWE-rebench
+
+Исходный код должен быть в чистом Git-репозитории. Для проверки наличия образов и контрольных оценок без обращения к модели выполните
+
+```bash
 make final ARGS="--check-only --fetch-missing --pull-images"
 ```
 
-Команда проверяет файлы по SHA-256 и использует уже доступные образы. У всех 15 задач должны быть `empty=False`, `reference=True`, `public=ok` и `validated=True`. При ошибке сверяйте именно указанную задачу. Команда не отбирает замену. Для проверки своего кода без оплаты используйте `make smoke SOLVER=имя_решателя` и собственную фикстуру.
-
-## Платный запуск для повторения эксперимента
-
-Укажите ключ OpenRouter в `OPENAI_API_KEY` локального файла `.env`. Сохраните изменения кода в Git. Каждый платный запуск получает новый тег и явный потолок в долларах. Указанный потолок действует на всю группу.
+Для всех 15 задач ожидаются `empty=False`, `reference=True`, `public=ok` и `validated=True`. Для нового платного эксперимента укажите согласованный потолок в `FINAL_BUDGET_USD` и новый тег.
 
 ```bash
-make final RUN_TAG=baselines ARGS="--live --max-usd 0.40 --solvers workflow single_agent"
+make final RUN_TAG=study ARGS="--live --max-usd ${FINAL_BUDGET_USD} --solvers workflow single_agent mas_blackboard mas_blackboard_no_evidence mas_debate mas_debate_self_review"
 ```
 
-**Если сохранены два базовых запуска, их можно использовать повторно.** Для двух MAS и двух абляций достаточно следующей команды. Это платный прогон на 60 эпизодов. Сначала задайте переменную `FINAL_BUDGET_USD` с согласованным потолком в долларах.
-
-```bash
-make final RUN_TAG=team ARGS="--live --max-usd ${FINAL_BUDGET_USD} --solvers mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review"
-```
-
-Оба режима Debate запускаются вместе для общей генерации исходных кандидатов. Результаты групп можно объединять с разных коммитов. Флаг `--resume-from старый_тег` с новым `RUN_TAG` позволяет продолжить прерванный запуск на том же коммите при совпадении протокола. Уже записанные эпизоды и их расход сохраняются. Для прерванного эпизода без записи в журнале раннер резервирует верхнюю оценку возможных затрат. [Отладочные конфигурации](deepseek-small.md) доступны через `make repo-dev`.
-
-## Общая таблица без вызовов модели
-
-Все шесть конфигураций уже выполнены. Для пересчёта используйте пять папок из архива `results/DebugMAS-20261213.zip`. Извлеките его в корень проекта. Папки с результатами остаются вне Git. Локальный отчёт от 13 декабря лежит в `results/rebench15-final-20261213/`. Для повторного расчёта выбирайте новый выходной каталог.
-
-```bash
-make repo-report ARGS="--out results/recount-six results/final/rebench15-workflow-20261213 results/final/rebench15-agent-20261213 results/final/rebench15-blackboard-20261213 results/final/rebench15-no-reserve-20261213 results/final/rebench15-debate-20261213"
-```
-
-В [этом эксперименте](results.md) два базовых метода запускались параллельно. После интеграции MAS три процесса параллельно выполняли Blackboard, A1 и пару Debate с A2. Их потолки составляли $0,25, $0,25 и $0,50 соответственно. Обе ветви Debate находятся в одной папке. Для сборки отчёта достаточно `meta.json`, `manifest.json` и `journal.jsonl` каждого запуска. Для просмотра событий нужен `trace.jsonl`.
-
-При воспроизведении с тегами `baselines` и `team` из раздела выше команду можно сократить.
-
-```bash
-make repo-report ARGS="--out results/combined results/final/baselines results/final/team"
-```
-
-Итоговая таблица содержит три метрики. В `metrics.json` поле `new_tasks` содержит те же показатели на восьми новых задачах. Команда проверит совпадение задач, числа повторов, модели и общих лимитов, отклонит пропуски и дубликаты. В новом каталоге появятся `summary.csv`, `metrics.json`, `tasks.jsonl` и список исходных запусков `sources.json`. Повторных вызовов модели при объединении нет.
+При наличии сохранённого запуска test команда `make repo-report ARGS="--out results/recount results/final/study"` пересчитывает таблицы без API. Она проверяет совместимость протоколов и полноту эпизодов. Команда не объединяет dev и test.

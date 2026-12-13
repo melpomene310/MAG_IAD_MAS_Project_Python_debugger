@@ -26,7 +26,7 @@ RUNS ?=
 RUN_TAG ?=
 TASK ?=
 ARGS ?=
-REPO_SOLVERS := workflow single_agent mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review
+REPO_SOLVERS := workflow single_agent mas_blackboard mas_blackboard_no_evidence mas_debate mas_debate_self_review
 
 .PHONY: build shell data split test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-report run final report case lock deepseek-dev
 

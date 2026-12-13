@@ -31,7 +31,7 @@ MATRIX = (
     "single_agent",
     "mas_blackboard",
     "mas_debate",
-    "mas_blackboard_no_reserve",
+    "mas_blackboard_no_evidence",
     "mas_debate_self_review",
 )
 DEBATE = ("mas_debate", "mas_debate_self_review")

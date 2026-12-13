@@ -22,7 +22,7 @@
 ```bash
 make test
 make smoke SOLVER=mas_blackboard
-make smoke SOLVER=mas_blackboard_no_reserve
+make smoke SOLVER=mas_blackboard_no_evidence
 make smoke SOLVER=mas_debate
 make smoke SOLVER=mas_debate_self_review
 make repo-trace-examples

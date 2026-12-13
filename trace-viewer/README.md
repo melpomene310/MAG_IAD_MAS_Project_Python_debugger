@@ -12,7 +12,7 @@ The selected run gets a method-aware display:
 
 - `workflow` follows localization, edits, public checks and review.
 - `single_agent` shows tool calls and submissions in a single conversation.
-- `mas_blackboard` and `mas_blackboard_no_reserve` show assignments and shared observations.
+- `mas_blackboard` and `mas_blackboard_no_evidence` show assignments and shared observations.
 - `mas_debate` and `mas_debate_self_review` show candidate reviews and selection.
 - `mas_sequential` is supported for older ConDefects traces.
 

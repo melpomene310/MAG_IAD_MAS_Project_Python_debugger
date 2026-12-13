@@ -46,7 +46,7 @@ def submission(diff):
 
 @pytest.mark.parametrize(
     "solver",
-    ["mas_blackboard", "mas_blackboard_no_reserve", "mas_debate", "mas_debate_self_review"],
+    ["mas_blackboard", "mas_blackboard_no_evidence", "mas_debate", "mas_debate_self_review"],
 )
 def test_all_mas_variants_close_the_offline_fixture(tmp_path: Path, solver: str):
     result, passed = smoke(solver, tmp_path)
@@ -75,9 +75,13 @@ def test_all_mas_variants_close_the_offline_fixture(tmp_path: Path, solver: str)
 
 
 @pytest.mark.parametrize("reserve", [True, False])
-def test_blackboard_uses_repair_reserve_without_another_coordinator_call(reserve):
-    solver = "mas_blackboard" if reserve else "mas_blackboard_no_reserve"
-    cfg = ExperimentConfig(solver=solver, max_tokens_per_task=20_000)
+@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_blackboard_no_evidence"])
+def test_blackboard_uses_repair_reserve_without_another_coordinator_call(reserve, solver):
+    cfg = ExperimentConfig(
+        solver=solver,
+        max_tokens_per_task=20_000,
+        solver_params={"reserve_for_repair": 0.4 if reserve else 0.0},
+    )
     responses = [assignment("investigator", input=12_000)]
     if not reserve:
         responses += [{"content": '{"finding":"Wrong denominator."}'}, assignment("developer")]
@@ -150,14 +154,18 @@ def test_debate_round_trips_candidates_and_preserves_a_missing_first_patch():
     assert all(e["agent"] != "arbiter" for e in sink.events if e["event"] == "llm_call")
 
 
-def test_debate_unfinished_arbiter_defaults_to_a():
+@pytest.mark.parametrize("with_checks", [True, False])
+def test_debate_unfinished_arbiter_defaults_to_a_unless_public_tests_show_a_regression(with_checks):
     cfg = ExperimentConfig(solver="mas_debate")
     replies = _model(cfg.solver, FIX, TASK.task_id).script[:6]
+    if not with_checks:
+        replies = [replies[i] for i in (0, 2, 3, 5)]
     replies += [{"content": '{"revise":false}'}, {"content": '{"revise":false}'}, {"content": "{}"}]
     ctx, _ = context(cfg, replies)
     with FixtureWorkspaces(FIXTURE / "project", FIX) as pool:
         result = make_repo_solver(cfg).solve(TASK, pool.create(), ctx)
-    assert result.first_patch is not None and result.final_patch == result.first_patch
+    assert result.first_patch is not None
+    assert result.final_patch == (result.candidates[1] if with_checks else result.first_patch)
 
 
 def test_stage_deadline_is_restored_even_on_error():
@@ -287,7 +295,7 @@ def test_investigator_last_call_is_a_report_and_missing_evidence_has_a_fallback(
     assert ctx.budget.calls == result.usage.calls == len(replies)
 
 
-@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_blackboard_no_reserve"])
+@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_blackboard_no_evidence"])
 def test_research_cannot_consume_calls_for_the_first_edit_and_review(solver):
     config = ExperimentConfig(solver=solver, max_steps=15)
     replies = [assignment("investigator"), read_price(), {"content": '{"finding":"Subtotal."}'}]
@@ -412,3 +420,227 @@ def test_research_report_cannot_spend_the_reserved_tokens():
     assert "percentage_discount" in ctx.runtime.model.calls[2]["messages"][-1]["content"]
     assert ctx.budget.calls == result.usage.calls == len(replies)
     assert result.final_patch is not None
+
+
+def break_discount():
+    correct = "    return total - percentage_discount(total, percent)"
+    revision = FIX.replace(
+        "-    return total - percentage_discount(unit_price, percent)", "-" + correct
+    )
+    return revision.replace("+" + correct, "+" + correct + " * 2")
+
+
+def public_test(**args):
+    return {"tool_calls": [{"name": "run_public_tests", "arguments": args}]}
+
+
+@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_blackboard_no_evidence"])
+def test_blackboard_preserves_a_known_passing_patch_if_the_next_one_breaks_public_tests(solver):
+    cfg = ExperimentConfig(solver=solver, max_attempts=2)
+    replies = [
+        assignment("developer"),
+        submission(FIX),
+        public_test(),
+        {"content": "{}"},
+        assignment("reviewer"),
+        {"content": '{"accept":false,"finding":"Check the discount twice."}'},
+        assignment("developer"),
+        submission(break_discount()),
+        {"content": "{}"},
+        public_test(),
+        {"content": '{"accept":false,"finding":"A regression."}'},
+    ]
+    result, ctx, events = solve_with_script(cfg, replies)
+    assert "Fixture: checks passed" in ctx.runtime.model.calls[5]["messages"][-1]["content"]
+    assert len(result.candidates) == 2 and result.candidates[-1] != result.first_patch
+    assert result.final_patch == result.first_patch
+    assert any(e["event"] == "candidate_restored" for e in events)
+
+
+@pytest.mark.parametrize("solver", ["mas_debate", "mas_debate_self_review"])
+def test_debate_does_not_replace_a_passing_candidate_with_a_known_regression(solver):
+    replies = [
+        submission(FIX),
+        public_test(),
+        {"content": "A."},
+        {"content": "No B."},
+        {"content": '{"revise":true,"finding":"Try twice."}'},
+        submission(break_discount()),
+        public_test(),
+        {"content": "Done."},
+    ]
+    result, _, events = solve_with_script(ExperimentConfig(solver=solver), replies)
+    assert len(result.candidates) == 2 and result.candidates[-1] != result.first_patch
+    assert result.final_patch == result.first_patch
+    assert any(e["event"] == "candidate_restored" for e in events)
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_debate_arbiter_only_overruled_by_comparable_full_test_results(partial):
+    bad = FIX.replace(
+        "+    return total - percentage_discount(total, percent)",
+        "+    return total - percentage_discount(total, percent) * 2",
+    )
+    check = public_test(targets=["tests/test_cart.py"]) if partial else public_test()
+    replies = [
+        submission(bad),
+        check,
+        {"content": "A."},
+        submission(FIX),
+        public_test(),
+        {"content": "B."},
+        {"content": '{"revise":false}'},
+        {"content": '{"revise":false}'},
+        {"content": '{"candidate":"A"}'},
+    ]
+    result, _, _ = solve_with_script(ExperimentConfig(solver="mas_debate"), replies)
+    assert result.final_patch.author == ("agent_a" if partial else "agent_b")
+
+
+def test_recovered_debate_patch_retains_only_checks_after_the_last_edit():
+    cfg = ExperimentConfig(solver="mas_debate", max_steps=10)
+    edit = {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": FIX}}]}
+    ctx, _ = context(cfg, [public_test(), edit, public_test(), {"content": "No B."}])
+    with FixtureWorkspaces(FIXTURE / "project", FIX) as pool:
+        checkpoint = make_repo_solver(cfg).prepare_candidates(TASK, pool.create(), ctx)
+    assert [c["status"] for c in checkpoint["candidates"]["A"]["checks"]] == ["ok"]
+
+
+def test_developer_does_not_start_a_repair_from_an_unsubmitted_draft():
+    cfg = ExperimentConfig(solver="mas_blackboard", max_attempts=2)
+    edit = {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": break_discount()}}]}
+    replies = [
+        assignment("developer"),
+        submission(FIX),
+        edit,
+        {"content": "{}"},
+        assignment("reviewer"),
+        {"content": '{"accept":false}'},
+        assignment("developer"),
+        submission(break_discount()),
+        {"content": "{}"},
+        {"content": '{"accept":true}'},
+    ]
+    result, _, events = solve_with_script(cfg, replies)
+    assert len(result.candidates) == 2
+    assert all(e["result"]["ok"] for e in events if e.get("tool") == "apply_patch")
+
+
+@pytest.mark.parametrize("solver", ["mas_blackboard", "mas_debate"])
+def test_idle_author_gets_a_bounded_edit_window_then_can_test_again(solver):
+    cfg = ExperimentConfig(solver=solver)
+    if solver == "mas_blackboard":
+        replies = [assignment("developer")] + [read_price()] * 6
+        ending = [assignment("reviewer"), {"content": '{"accept":true}'}]
+    else:
+        replies = [read_price()] * 7
+        ending = [{"content": "No B."}, {"content": '{"revise":false}'}]
+    result, ctx, events = solve_with_script(
+        cfg, replies + [submission(FIX), public_test()] + ending
+    )
+
+    def allowed(i):
+        return {t["function"]["name"] for t in ctx.runtime.model.calls[i]["tools"]}
+
+    assert "run_reproducer" in allowed(6)
+    assert allowed(7) == {"read_file", "get_diff", "apply_patch", "replace_text", "submit"}
+    assert "run_public_tests" in allowed(8)
+    assert sum(e["event"] == "edit_window" for e in events) == 1
+    assert result.final_patch is not None
+
+
+def test_single_agent_keeps_all_tools_in_the_last_calls():
+    cfg = ExperimentConfig(solver="single_agent", max_steps=4)
+    result, ctx, events = solve_with_script(
+        cfg, [read_price(), read_price(), public_test(), submission(FIX)]
+    )
+    assert ctx.runtime.model.calls[0]["tools"] == ctx.runtime.model.calls[-1]["tools"]
+    assert not any(e["event"] == "edit_window" for e in events)
+    assert result.final_patch is not None
+
+
+def test_conflicting_checks_or_a_broken_reproducer_do_not_force_selection():
+    from debugmas.solvers.mas.repo_shared import suite_outcome
+
+    assert (
+        suite_outcome(
+            [{"full_suite": True, "status": "ok"}, {"full_suite": True, "status": "tests_failed"}]
+        )
+        is None
+    )
+    assert (
+        suite_outcome(
+            [
+                {"full_suite": False, "status": "tests_failed"},
+                {"full_suite": True, "status": "timeout"},
+            ]
+        )
+        is None
+    )
+
+
+def test_a1_only_hides_direct_research_evidence_from_the_developer(monkeypatch):
+    # Tool durations and deadline counters also appear in the model's history.
+    monkeypatch.setattr("time.monotonic", lambda: 10.0)
+    monkeypatch.setattr(Budget, "remaining_time_s", property(lambda self: self.time_limit_s))
+    replies = [
+        assignment("investigator"),
+        read_price(),
+        {"content": '{"finding":"LOCALIZATION_X"}'},
+        assignment("reproducer"),
+        public_test(),
+        {"content": '{"finding":"CHECK_Y"}'},
+        {"content": '{"role":"developer","reason":"Use the subtotal."}'},
+        submission(FIX),
+        {"content": '{"finding":"Edited."}'},
+        assignment("reviewer"),
+        {"content": '{"accept":true}'},
+    ]
+    full, ablated = [
+        solve_with_script(ExperimentConfig(solver=solver), replies)
+        for solver in ("mas_blackboard", "mas_blackboard_no_evidence")
+    ]
+    calls, other = (run[1].runtime.model.calls for run in (full, ablated))
+    assert calls[:7] == other[:7] and calls[9:] == other[9:]
+    assert calls[7]["tools"] == other[7]["tools"]
+    for run, shared in ((full, True), (ablated, False)):
+        result, ctx, events = run
+        request = ctx.runtime.model.calls[7]["messages"][-1]["content"]
+        assert "Use the subtotal." in request and result.final_patch is not None
+        for marker in [
+            "LOCALIZATION_X",
+            "shop/pricing.py",
+            "CHECK_Y",
+            "Fixture: defect reproduced",
+        ]:
+            assert (marker in request) is shared
+            assert marker in ctx.runtime.model.calls[10]["messages"][-1]["content"]
+        [info] = [e["result"] for e in events if e["event"] == "developer_context"]
+        assert info["research_available"] == 3
+        assert info["research_received"] == (3 if shared else 0)
+        [reserve] = [e["result"] for e in events if e["event"] == "budget_reserve"]
+        assert reserve["reserved_tokens"] == 120_000
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_debate_assigns_spare_calls_to_requested_revisions_without_losing_arbiter(both):
+    replies = []
+    for _ in range(2):
+        replies += [submission(FIX), *[read_price() for _ in range(7)], {"content": "Done."}]
+    for revise in (True, both):
+        replies += [
+            read_price(),
+            read_price(),
+            {"content": json.dumps({"revise": revise, "finding": "Check the subtotal."})},
+        ]
+    # After 24 requests, one belongs to the arbiter. The authors can spend five.
+    replies += [read_price() for _ in range(5)]
+    replies += [{"content": '{"candidate":"B"}'}]
+    result, ctx, events = solve_with_script(ExperimentConfig(solver="mas_debate"), replies)
+    calls = [e["agent"] for e in events if e["event"] == "role_call"]
+    assert calls[24:] == ["agent_a"] * (2 if both else 5) + ["agent_b"] * (3 if both else 0) + [
+        "arbiter"
+    ]
+    assert "diff --git" in ctx.runtime.model.calls[24]["messages"][-1]["content"]
+    assert result.final_patch.author == "agent_b"
+    assert ctx.budget.calls == result.usage.calls == 30

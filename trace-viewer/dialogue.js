@@ -22,6 +22,13 @@ function repositorySummary(event) {
     case "task_start": return text(result.problem_statement, "Repository episode started.");
     case "role_call": return `Model request in progress · up to ${formatNumber(event.output_limit)} output tokens`;
     case "role_assigned": return `${roleName(result.role)} · ${text(result.reason, "Assigned by coordinator.")}`;
+    case "developer_context": {
+      const count = `${result.research_received} of ${result.research_available}`;
+      return `Research records visible to developer · ${count}. ${result.share_research ? "Direct access enabled." : "Assignment from coordinator only."}`;
+    }
+    case "role_report": return `Final report without tools · ${text(result.status)}`;
+    case "edit_window": return `Focused editing · ${result.remaining} role calls left`;
+    case "candidate_restored": return `Restored ${snapshot} after ${result.rejected_snapshot_id?.slice(0, 10)} failed the same public tests.`;
     case "blackboard_updated": {
       const entries = (result.observations || []).slice(-2).map((item) => item.finding).filter(Boolean);
       if (result.finding) entries.push(result.finding);
@@ -36,7 +43,10 @@ function repositorySummary(event) {
     case "checkpoint_saved":
     case "checkpoint_restored": return `Shared candidates · ${text(result.checkpoint_id?.slice(0, 12))}`;
     case "review_started": return `${text(result.review_mode)} review · candidate ${text(result.candidate, snapshot)}`;
-    case "review_completed": return `${text(result.review_mode)} review · ${text(result.finding, result.status)}`;
+    case "review_completed": {
+      const verdict = result.revise === true ? "revise" : result.revise === false ? "retain" : result.status;
+      return `${text(result.review_mode)} review · ${result.candidate} · ${text(verdict)}\n${text(result.finding, "")}`;
+    }
     case "candidate_revised": return `Candidate ${text(result.candidate)} · ${result.changed ? "updated" : "retained"} · ${text(result.finding || result.reason, snapshot)}`;
     case "arbiter_selected": return `Selected ${text(result.candidate, snapshot)} · ${text(result.reason)}`;
     case "task_end": return `Solver status · ${text(result.status)}`;
