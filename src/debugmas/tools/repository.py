@@ -76,12 +76,23 @@ def invoke(
     workspace: RepoWorkspace, name: str, args: Any
 ) -> tuple[dict[str, Any], PatchSnapshot | None]:
     _, fields, required = _TOOLS[name]
-    if (
-        not isinstance(args, dict)
-        or not set(required).issubset(args)
-        or not all(k in fields and _valid(v, fields[k]) for k, v in args.items())
-    ):
+    if not isinstance(args, dict):
         return {"ok": False, "status": "invalid", "output": "Invalid tool arguments."}, None
+    # A null optional argument has the same meaning as omitting it.
+    args = {
+        key: value
+        for key, value in args.items()
+        if value is not None or key in required or key not in fields
+    }
+    if not set(required).issubset(args):
+        missing = ", ".join(sorted(set(required) - args.keys()))
+        return {"ok": False, "status": "invalid", "output": f"Missing arguments: {missing}."}, None
+    invalid = [
+        key for key, value in args.items() if key not in fields or not _valid(value, fields[key])
+    ]
+    if invalid:
+        output = "Unsupported or invalid arguments: " + ", ".join(sorted(invalid))[:200] + "."
+        return {"ok": False, "status": "invalid", "output": output}, None
     try:
         result = getattr(workspace, name)(**args)
     except subprocess.TimeoutExpired:

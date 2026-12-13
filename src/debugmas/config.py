@@ -79,6 +79,7 @@ def model_interface_hash() -> str:
     paths.extend(path for path in sorted((package / "solvers").rglob("*.py")) if path not in paths)
     paths.extend(sorted((package / "tools").glob("repository.py")))
     paths.extend(sorted((package / "llm").glob("client.py")))
+    paths.extend(package / "sandbox" / name for name in ("repo_docker.py", "repository.py"))
     digest = hashlib.sha256()
     for path in paths:
         digest.update(str(path.relative_to(REPO_ROOT)).encode())

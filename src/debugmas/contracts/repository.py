@@ -95,6 +95,7 @@ class AgentRuntime(Protocol):
         tools: tuple[str, ...],
         max_calls: int,
         token_limit: int | None = None,
+        time_limit_s: float | None = None,
         history: list[dict[str, Any]] | None = None,
     ) -> AgentResponse: ...
 

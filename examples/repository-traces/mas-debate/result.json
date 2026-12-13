@@ -1,0 +1,52 @@
+{
+  "task_id": "repo_mini_discount",
+  "solver": "mas_debate",
+  "status": "submitted",
+  "first_patch": {
+    "snapshot_id": "b6e1084d07b3e67284d327829aeec99dbb356b050dafe30156f4cc6044041251",
+    "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..096dd9d 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent) * 2\n",
+    "author": "agent_a",
+    "step": 1
+  },
+  "final_patch": {
+    "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+    "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+    "author": "agent_a",
+    "step": 11
+  },
+  "candidates": [
+    {
+      "snapshot_id": "b6e1084d07b3e67284d327829aeec99dbb356b050dafe30156f4cc6044041251",
+      "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..096dd9d 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent) * 2\n",
+      "author": "agent_a",
+      "step": 1
+    },
+    {
+      "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+      "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+      "author": "agent_b",
+      "step": 4
+    },
+    {
+      "snapshot_id": "04de79458069aceb533d9591607df770cc6ff2e54cc8efbac539c290f3072dab",
+      "diff": "diff --git a/shop/pricing.py b/shop/pricing.py\nindex fde15b7..2ee9b01 100644\n--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount\n \n def line_total(unit_price: int, quantity: int, percent: int) -> int:\n     total = unit_price * quantity\n-    return total - percentage_discount(unit_price, percent)\n+    return total - percentage_discount(total, percent)\n",
+      "author": "agent_a",
+      "step": 11
+    }
+  ],
+  "usage": {
+    "input": 1300,
+    "output": 650,
+    "reasoning": 0,
+    "cached_input": 0,
+    "calls": 13,
+    "failed_calls": 0,
+    "calls_without_usage": 0,
+    "failed_without_usage": 0,
+    "cache_hits": 0
+  },
+  "wall_time_s": 8.52264122700035,
+  "trace_id": "repo_smoke_b9515fe669f5",
+  "error": null,
+  "fixture_success": true
+}

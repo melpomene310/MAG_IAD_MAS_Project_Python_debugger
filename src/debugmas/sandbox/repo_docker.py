@@ -25,6 +25,7 @@ class ContainerSpec:
     public_tests: tuple[str, ...] = ()
     source_archive: Path | None = None
     initial_patch: str = ""
+    conda_env: str | None = None
 
     def __post_init__(self) -> None:
         path = PurePosixPath(self.repo_dir)
@@ -204,6 +205,15 @@ def bounded_check(
 ) -> subprocess.CompletedProcess:
     if timeout <= 0:
         raise subprocess.TimeoutExpired(cmd, timeout)
+    if container.spec.conda_env:
+        cmd = (
+            "bash",
+            "-c",
+            'source /opt/miniconda3/bin/activate "$1" && shift && exec "$@"',
+            "debugmas-conda",
+            container.spec.conda_env,
+            *cmd,
+        )
     # Keep command output bounded inside the sandbox and retain the original exit status.
     wrapper = (
         'out=$(mktemp); (ulimit -f 2048; "$@") >"$out" 2>&1; '

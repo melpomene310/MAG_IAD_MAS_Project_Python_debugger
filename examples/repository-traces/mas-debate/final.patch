@@ -1,0 +1,10 @@
+diff --git a/shop/pricing.py b/shop/pricing.py
+index fde15b7..2ee9b01 100644
+--- a/shop/pricing.py
++++ b/shop/pricing.py
+@@ -3,4 +3,4 @@ from shop.discounts import percentage_discount
+ 
+ def line_total(unit_price: int, quantity: int, percent: int) -> int:
+     total = unit_price * quantity
+-    return total - percentage_discount(unit_price, percent)
++    return total - percentage_discount(total, percent)

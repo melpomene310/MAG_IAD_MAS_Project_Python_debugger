@@ -81,8 +81,9 @@ repo-docker-smoke:
 	$(REPO_PY) repo-smoke --docker --solver $(REPO_SOLVER)
 
 repo-trace-examples:
-	$(REPO_PY) repo-smoke --docker --solver workflow
-	$(REPO_PY) repo-smoke --docker --solver single_agent
+	@for solver in workflow single_agent mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review; do \
+		$(REPO_PY) repo-smoke --docker --solver "$$solver" || exit; \
+	done
 	$(DC) python scripts/export_repo_trace_examples.py $(ARGS)
 
 repo-dev:

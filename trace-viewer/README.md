@@ -19,3 +19,8 @@ that led to accepted or rejected submissions, so an investigator can isolate a r
 
 Large prompts and test payloads are hidden behind expandable controls and truncated in the view so
 that opening a trace remains responsive.
+
+Repository traces are grouped by run, dataset, solver, task, and repeat. The dialogue
+shows role assignments, evidence from the blackboard, patch submissions and reviews.
+Its verdict comes from the final independent grade. Use **Replay** to play events
+in order and **Watch trace live** in compatible browsers to follow a local JSONL file.

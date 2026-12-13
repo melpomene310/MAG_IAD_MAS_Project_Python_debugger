@@ -77,7 +77,7 @@ def _from_smith(row: dict[str, Any], root: Path) -> PreparedRepo:
         ContainerSpec(
             image, row.get("repo_dir", "/testbed"), int(row.get("memory_mb", 4096)), 2,
             float(row.get("check_timeout_s", 180)), tuple(row.get("public_tests", ())),
-            archive, source["patch"],
+            archive, source["patch"], conda_env=row.get("conda_env", "testbed"),
         ),
         ref, None, tuple(source["FAIL_TO_PASS"]), tuple(source["PASS_TO_PASS"]),
     )
