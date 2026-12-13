@@ -34,7 +34,9 @@ make final RUN_TAG=team ARGS="--live --max-usd ${FINAL_BUDGET_USD} --solvers mas
 Передайте друг другу папки завершённых прогонов напрямую, без `.env` и данных бенчмарка. Для объединения достаточно `meta.json`, `manifest.json` и `journal.jsonl` из каждой папки. Для визуализации нужен также `trace.jsonl`. Держите их в локальном `results/final/` вне Git.
 
 ```bash
-make repo-report ARGS="--out results/combined results/final/baselines results/final/team"
+make repo-report ARGS="--out results/combined results/final/rebench15-workflow-20261213 results/final/rebench15-agent-20261213 results/final/team"
 ```
+
+Пример использует два готовых запуска из [отчёта](results.md). Если вы запускали обе базовые архитектуры вместе под тегом `baselines`, замените два пути `results/final/rebench15-…` одним путём `results/final/baselines`.
 
 Итоговая таблица содержит три метрики. В `metrics.json` поле `new_tasks` содержит те же показатели на восьми новых задачах. Команда проверит совпадение задач, числа повторов, модели и общих лимитов, отклонит пропуски и дубликаты. В новом каталоге появятся `summary.csv`, `metrics.json`, `tasks.jsonl` и список исходных запусков `sources.json`. Повторных вызовов модели при объединении нет.
