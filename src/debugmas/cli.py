@@ -194,18 +194,6 @@ def cmd_repo_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_repo_fetch(args: argparse.Namespace) -> int:
-    from debugmas.experiment.repo_cli import fetch_command
-
-    return fetch_command(args)
-
-
-def cmd_repo_select(args: argparse.Namespace) -> int:
-    from debugmas.experiment.repo_cli import select_command
-
-    return select_command(args)
-
-
 def cmd_repo_smoke(args: argparse.Namespace) -> int:
     from debugmas.experiment.repo_smoke import smoke
     from debugmas.sandbox.repo_docker import DockerFailure
@@ -303,26 +291,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("runs", nargs="+", type=Path)
     s.set_defaults(func=cmd_repo_report)
-
-    from debugmas.data.repo_tasks import FINAL_DATASETS
-
-    s = sub.add_parser("repo-fetch", help="скачать закреплённую задачу Harbor")
-    s.add_argument("--dataset", choices=FINAL_DATASETS, required=True)
-    s.add_argument("--task-id", required=True)
-    s.add_argument("--repo", required=True)
-    s.add_argument("--revision", required=True)
-    s.add_argument("--out", type=Path, required=True)
-    s.add_argument("--task-root", type=Path, default=Path("data/repo_harbor"))
-    s.add_argument("--repo-dir")
-    s.add_argument("--python-bug", action="store_true")
-    s.set_defaults(func=cmd_repo_fetch)
-
-    s = sub.add_parser("repo-select", help="сформировать выборку из проверенных задач")
-    s.add_argument("--candidates", type=Path, required=True)
-    s.add_argument("--dev-manifest", type=Path, required=True)
-    s.add_argument("--out", type=Path, required=True)
-    s.add_argument("--count", type=int, default=40)
-    s.set_defaults(func=cmd_repo_select)
 
     s = sub.add_parser("repo-smoke", help="проверить решатель репозиториев без сети")
     s.add_argument("--solver", default="repo_example")

@@ -110,6 +110,7 @@ class LLMConfig(BaseModel):
 
 class RepositoryStudy(BaseModel):
     manifest: str
+    manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     tasks_per_dataset: int = Field(ge=1)
     repeats: int = Field(ge=1, le=20)
     seed: int = 42

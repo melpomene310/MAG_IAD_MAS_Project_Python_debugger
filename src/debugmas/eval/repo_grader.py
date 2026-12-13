@@ -6,8 +6,15 @@ import json
 import subprocess
 from dataclasses import dataclass
 
+from debugmas.contracts.repository import ToolResult
 from debugmas.data.repo_tasks import PreparedRepo
-from debugmas.sandbox.repo_docker import Container, Containers, DockerFailure, bounded_check
+from debugmas.sandbox.repo_docker import (
+    Container,
+    Containers,
+    DockerFailure,
+    DockerWorkspaces,
+    bounded_check,
+)
 
 
 @dataclass(frozen=True)
@@ -25,8 +32,7 @@ def _harbor(task: PreparedRepo, container: Container) -> Grade:
     reward = (container.read_output("/logs/verifier/reward.txt") or "").strip()
     if reward not in {"0", "1"}:
         return Grade("infra_error", False, result.stdout[-3000:])
-    result_file = "output.json" if task.dataset == "swe-bench-pro-v2" else "report.json"
-    detail = container.read_output(f"/logs/verifier/{result_file}")
+    detail = container.read_output("/logs/verifier/report.json")
     if detail is None:
         return Grade("infra_error", False, result.stdout[-3000:])
     return Grade("graded", reward == "1", detail)
@@ -175,6 +181,15 @@ def grade(task: PreparedRepo, diff: str | None, *, control_empty: bool = False) 
         return Grade("infra_error", False, str(exc)[-3000:])
 
 
+def check_public(task: PreparedRepo) -> ToolResult:
+    """Run the same public command and clean checkout that the solvers will see."""
+    try:
+        with DockerWorkspaces(task.spec, remaining_s=lambda: 120) as pool:
+            return pool.create().run_public_tests()
+    except (DockerFailure, OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        return ToolResult(False, str(exc)[-1000:], "infra_error")
+
+
 def validate_task(task: PreparedRepo) -> dict:
     empty = grade(task, None, control_empty=True)
     reference = task.reference.read_text() if task.reference is not None else None
@@ -185,10 +200,15 @@ def validate_task(task: PreparedRepo) -> dict:
         if reference
         else Grade("infra_error", False, "Missing reference patch.")
     )
+    public = check_public(task) if task.tests_dir and task.spec.public_tests else None
     return {
         "dataset": task.dataset,
         "task_id": task.task_id,
-        "validated": empty.status == "graded" and not empty.passed and fixed.passed,
+        "validated": empty.status == "graded"
+        and not empty.passed
+        and fixed.passed
+        and (task.tests_dir is None or (public is not None and public.ok)),
+        "public": public,
         "empty": empty,
         "reference": fixed,
     }
@@ -198,8 +218,6 @@ def _smith_reverse_patch(task: PreparedRepo) -> str | None:
     if not task.spec.initial_patch:
         return None
     # In a disposable container, capture the reversal as a real unified diff.
-    from debugmas.sandbox.repo_docker import DockerWorkspaces
-
     try:
         with DockerWorkspaces(task.spec, remaining_s=lambda: 60) as pool:
             workspace = pool.create()

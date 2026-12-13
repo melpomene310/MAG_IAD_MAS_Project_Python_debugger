@@ -1,3 +1,4 @@
 *.sh text eol=lf
+configs/repo/final-tasks.json text eol=lf
 examples/repository-traces/**/*.patch whitespace=-blank-at-eol
 tests/fixtures/repo_mini/*.diff whitespace=-blank-at-eol

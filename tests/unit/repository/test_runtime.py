@@ -4,6 +4,31 @@ from debugmas.runtime.agent import Runtime
 from debugmas.runtime.budget import Budget
 
 
+def test_repeated_reproducer_feedback_resets_after_edit():
+    import json
+    from types import SimpleNamespace
+
+    from debugmas.contracts.repository import ToolResult
+
+    check = {"tool_calls": [{"name": "run_reproducer", "arguments": {"code": "check()"}}]}
+    edit = {"tool_calls": [{"name": "apply_patch", "arguments": {"diff": "fix"}}]}
+    model = FakeLLM([check, check, check, edit, check])
+    workspace = SimpleNamespace(
+        run_reproducer=lambda code: ToolResult(True, "same", "ok"),
+        apply_patch=lambda diff: ToolResult(True, "edited", "ok"),
+    )
+    result = Runtime(model, Budget(100000, 5, 60), null_tracer()).run(
+        role="developer",
+        prompt="Repair.",
+        instruction="Fix.",
+        workspace=workspace,
+        tools=("run_reproducer", "apply_patch"),
+        max_calls=5,
+    )
+    results = [json.loads(m["content"]) for m in result.history if m["role"] == "tool"]
+    assert ["feedback" in r for r in results] == [False, False, True, False, False]
+
+
 def test_roles_share_budget_and_cannot_call_unlisted_tools():
     budget = Budget(10_000, 2, 60)
     model = FakeLLM(

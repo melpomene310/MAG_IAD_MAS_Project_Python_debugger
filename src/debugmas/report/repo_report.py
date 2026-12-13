@@ -42,9 +42,20 @@ def summarize(rows: list[dict]) -> dict:
                 "no_patch": sum(r["final_patch"] is None for r in group) / n,
                 "median_seconds": median(r["wall_time_s"] for r in group),
                 "total_tokens": sum(r["usage"]["total"] for r in group),
+                "model_calls": sum(
+                    r["usage"].get("calls", 0) + r["usage"].get("failed_calls", 0) for r in group
+                ),
+                "api_errors": sum(
+                    r["status"] == "llm_error" or r["usage"].get("failed_calls", 0) > 0
+                    for r in group
+                ),
+                "failed_calls": sum(r["usage"].get("failed_calls", 0) for r in group),
                 "cost_per_episode": cost / n,
                 "cost_per_success": cost / successes if successes else None,
                 "actual_api_cost": sum(r["actual_api_cost"] for r in group),
+                "accounted_api_cost": sum(
+                    r.get("accounted_api_cost", r["actual_api_cost"]) for r in group
+                ),
                 "unknown_api_requests": sum(r["unknown_api_requests"] for r in group),
                 "infra_errors": sum(r["final_grade"]["status"] == "infra_error" for r in group),
                 "budget_exhaustion": sum(
@@ -65,8 +76,16 @@ def summarize(rows: list[dict]) -> dict:
             a_tasks: dict[str, list[float]] = defaultdict(list)
             b_tasks: dict[str, list[float]] = defaultdict(list)
             ci_tasks: dict[str, list[float]] = defaultdict(list)
+            outcomes = dict.fromkeys(("both", "left_only", "right_only", "neither"), 0)
             for key in sorted(left.keys() & right.keys()):
                 x, y = left[key], right[key]
+                outcome = {
+                    (True, True): "both",
+                    (True, False): "left_only",
+                    (False, True): "right_only",
+                    (False, False): "neither",
+                }[x["final_grade"]["passed"], y["final_grade"]["passed"]]
+                outcomes[outcome] += 1
                 a_tasks[key[0]].append(float(x["final_grade"]["passed"]))
                 b_tasks[key[0]].append(float(y["final_grade"]["passed"]))
                 if (
@@ -79,6 +98,7 @@ def summarize(rows: list[dict]) -> dict:
                     "dataset": dataset,
                     "left": a,
                     "right": b,
+                    "paired_episodes": outcomes,
                     **paired_bootstrap(
                         {key: mean(x) for key, x in a_tasks.items()},
                         {key: mean(y) for key, y in b_tasks.items()},

@@ -1,7 +1,8 @@
 results_dir: results
 repository_study:
   manifest: configs/repo/final-tasks.json
-  tasks_per_dataset: 8
+  manifest_sha256: 702a2f22912b559cb10de877b7e6b8e2b8c3f9f9e2d00544144183442610f5a9
+  tasks_per_dataset: 7
   repeats: 1
   seed: 42
 max_attempts: 3

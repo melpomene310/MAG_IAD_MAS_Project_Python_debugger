@@ -11,7 +11,7 @@ DC :=
 endif
 
 PY := $(DC) python -m debugmas
-BACKEND ?= condefects
+BACKEND ?= repository
 REPO_CONFIG ?= configs/repo/experiment.yaml
 DOCKER_CLI ?= $(shell command -v docker)
 DOCKER_SOCKET ?= /var/run/docker.sock
@@ -19,16 +19,15 @@ REPO_PY := $(if $(DC),$(filter-out app,$(DC)) -v "$(DOCKER_SOCKET):/var/run/dock
 
 PRESET ?= paper3
 SOLVER ?= workflow
-REPO_SOLVER ?= $(if $(filter command line environment,$(origin SOLVER)),$(SOLVER),repo_example)
+REPO_SOLVER ?= $(SOLVER)
 CONFIG ?= configs/workflow.yaml
 SPLIT ?= val
 RUNS ?=
 RUN_TAG ?=
 TASK ?=
 ARGS ?=
-PILOT_ARGS ?=
 
-.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select repo-report run final report case lock
+.PHONY: build shell data split test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-report run final report case lock
 
 build:
 	$(COMPOSE) build
@@ -39,22 +38,11 @@ shell:
 lock:
 	docker run --rm -v $(CURDIR):/w -w /w ghcr.io/astral-sh/uv:0.4.30-python3.11-bookworm-slim uv lock
 
-# Тесты AtCoder вместо Test.zip (на хосте, нужны git и сеть; можно прерывать и продолжать)
-fetch-tests:
-	./scripts/fetch_tests.sh
-
 data:
 	$(PY) data --config configs/data.yaml $(ARGS)
 
 split:
 	$(PY) split --preset $(PRESET)
-
-# Формирование набора читает локальные data/raw/ и быстро готовит выбранные задачи.
-prepare-pilot30:
-	./scripts/prepare_pilot30.sh
-
-run-pilot30:
-	./scripts/run_pilot30.sh $(PILOT_ARGS)
 
 test:
 	$(DC) sh -c "ruff check --no-cache src tests && ruff format --no-cache --check src tests && pytest -q"
@@ -72,7 +60,11 @@ lint-targeted:
 	$(DC) sh -c "ruff format --no-cache $(ARGS) && ruff check --no-cache --fix $(ARGS)"
 
 smoke:
+ifeq ($(BACKEND),repository)
+	$(PY) repo-smoke --solver $(SOLVER)
+else
 	$(PY) smoke --solver $(SOLVER)
+endif
 
 repo-smoke:
 	$(PY) repo-smoke --solver $(REPO_SOLVER)
@@ -87,12 +79,6 @@ repo-trace-examples:
 
 repo-dev:
 	$(REPO_PY) repo-dev --config $(REPO_CONFIG) $(ARGS)
-
-repo-fetch:
-	$(PY) repo-fetch $(ARGS)
-
-repo-select:
-	$(PY) repo-select $(ARGS)
 
 repo-report:
 	$(PY) repo-report $(ARGS)

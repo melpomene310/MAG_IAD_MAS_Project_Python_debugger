@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
+from debugmas.config import load_prompt
 from debugmas.contracts.repository import AgentResponse, PatchSnapshot, RepoWorkspace
 from debugmas.experiment.repo_trace import submitted
 from debugmas.experiment.tracing import TaskTracer
@@ -59,6 +61,7 @@ class Runtime:
         start_usage, start_tokens = self.budget.usage, self.budget.tokens_spent
         content, status = "", "call_limit"
         submissions: list[PatchSnapshot] = []
+        checks: Counter[tuple[str, str]] = Counter()
         for _ in range(max_calls):
             _trim_history(messages, self.keep_tool_results)
             # Bytes plus message overhead are a conservative proxy until provider usage is known.
@@ -126,6 +129,13 @@ class Runtime:
                     except (TypeError, ValueError):
                         args = None
                     result, patch = invoke(workspace, call.name, args)
+                    if call.name in {"replace_text", "apply_patch"} and result["ok"]:
+                        checks.clear()
+                    if call.name == "run_reproducer" and result["status"] in {"ok", "tests_failed"}:
+                        key = (result["status"], result["output"])
+                        checks[key] += 1
+                        if checks[key] >= 3:
+                            result["feedback"] = load_prompt("repo_repeated_check.md").strip()
                     if patch is not None:
                         saved = replace(patch, author=role, step=step)
                         submissions.append(saved)

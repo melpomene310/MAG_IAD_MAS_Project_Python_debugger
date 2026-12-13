@@ -135,6 +135,7 @@ class Workflow:
                 history=location.history,
             )
             usage += summary.usage
+            status = summary.status
             finding = summary.content.strip() or finding
         if not finding:
             observations = _tool_outputs(location.history, "ok")[-2:]

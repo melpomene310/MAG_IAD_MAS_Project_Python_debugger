@@ -1,0 +1,294 @@
+{
+  "split": "test",
+  "dev_repos": [
+    "mahmoud/boltons",
+    "un33k/python-slugify"
+  ],
+  "tasks": [
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "pysal/libpysal",
+      "task_id": "pysal__libpysal-777",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/pysal__libpysal-777",
+      "image": "docker.io/swerebenchv2/pysal-libpysal@sha256:ac4923826db2fa16d9848857618118712f5096e8b5c52593387178a6989d2421",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "libpysal/cg/tests/test_shapes.py",
+        "libpysal/cg/tests/test_voronoi.py"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "51ba16ff4fd1a3624a6012a2bb1e8b4646ac5d48b741c444cfd43ebfb11a46c2",
+        "instruction.md": "940172f7cce44bbfd7e7c8c14594f7605f33587b4674b18f7220a0056bdf170e",
+        "tests/test.sh": "9bd9e84dfd14aff39b02dd013e472605bd63221afac6274836e7ee3c33d4f981",
+        "tests/config.json": "1d6d552d9dd160a50911d35af03f9c2c7b1d80be18e468288353531b1627e6d8",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "e647b8a331f9a52efc986e0171f1c29c67574a4ceb45e1483b4662f44c1a9117",
+        "solution/gold.patch": "7f5cfb951e7689c20c426b3cc56aeb550804ddd77b5eec5bcfda9fb8898d9c58"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "ARM-software/mango",
+      "task_id": "arm-software__mango-42",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/arm-software__mango-42",
+      "image": "docker.io/swerebenchv2/arm-software-mango:42-f1b2aae@sha256:4a8bad5cfbfd021f4be5f809211619120e5a944fa00227eec65ae04b87efbd9c",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_domain_space.py"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "54414649730f232468abb559f2fe5ee3800a39c4a8f6aa5c6cd3de3890ff21c6",
+        "instruction.md": "65bce0c7ef08a5cd79f70786ce39f7f06805dfcc57b93a496e5f86c3585b5733",
+        "tests/test.sh": "a88780899d7e6eded7d55f5a8eedaa5bf968a1ce0e442d3493265072207bc5e5",
+        "tests/config.json": "0cf53804628dd8637d76def72a7946071a976d6ea49c4f7cd0add0719152f418",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "fcde55f86a8d4e3df70442f4a03aad64ab61be0b22d4da1b215aa1d3e535e15d",
+        "solution/gold.patch": "591fb73093e75868163c3b6f33dfa56369d7f24000912e9772dfd6f1b3381d48"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "jazzband/pip-tools",
+      "task_id": "jazzband__pip-tools-706",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/jazzband__pip-tools-706",
+      "image": "docker.io/swerebenchv2/jazzband-pip-tools@sha256:7f560627e655df0b1e2e3325ba7b89ec3d861a7e0a3f2334f4068a918fa9893f",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_utils.py",
+        "tests/test_cache.py"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "9c25eae0320e403e3278db30b049228eb8ed372451f0ff9becf4bae8c2235ac8",
+        "instruction.md": "4d00438e133e65e32b2c29fa230c0a7ccce069ac56f0e4e17796329781ace0fd",
+        "tests/test.sh": "1bb8e6cee577b7c4449d5020ec95ba206a9177f1d539b375c6b005e9093785af",
+        "tests/config.json": "1c158821da539af8e916513438cfd48a329c41d1b61473e35a8291a45ba7ab8f",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "8f74e6c86f6fbbab0f01e3fddd32072df6b3b117723bcf407ecdea32bddf2ef7",
+        "solution/gold.patch": "c7b2b2c954ea2c10d8cb904c141ef654becbfe837fb06eedc2bc0287645f27ba"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "python-semver/python-semver",
+      "task_id": "python-semver__python-semver-275",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/python-semver__python-semver-275",
+      "image": "docker.io/swerebenchv2/python-semver-python-semver@sha256:aa35406032fb8272b204bf8c0ca7478104a5465d4cf0aac3b0f80b5fbdb5cda3",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "test_semver.py"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "a92c0921599b93dc40ea915c802e66bfb2e9a857e4558671f5abf495638b5429",
+        "instruction.md": "9178f3b952968b3dd2214c2b69c1fdba4b4d0137b02b60dcda5446bc4a631c53",
+        "tests/test.sh": "681575f6bb1db2d04d12438c82695b00971e281aede2a3bca2087f2814c16fb0",
+        "tests/config.json": "a73a4bd6aa751629fc5476df57353bf717022a954074a2196d445f1638765b6c",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "a18a5f9ff00088b0b0ebca01f7285644be7ff2b55998ebf4bf300eeb36ff28b6",
+        "solution/gold.patch": "ee7c6d72110c9bf2c9d770483f170e55c6fd0584527f1527a5e2868f34c944b5"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "astanin/python-tabulate",
+      "task_id": "astanin__python-tabulate-152",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/astanin__python-tabulate-152",
+      "image": "docker.io/swerebenchv2/astanin-python-tabulate:152-b2c26bc@sha256:3aea7302dc2de9d96fd4c523b228c57e49935cb4e1902c00eb3ca764cf88567d",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "test"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "d7e9fb8a6ba5afd6aa5ac0af09482c504ab980fd1c440a2810f2fe968b180e92",
+        "instruction.md": "87666209126c4df4d80a6070027b274476f80e902aa4b3aba85ab09f7d6e7026",
+        "tests/test.sh": "a65e5b9aab463ee50068d72a9a650502c34d95ef7ad8dff3b953de1192b5d63c",
+        "tests/config.json": "1b233ce6e51bdfcb6167f20edace7970715d642618590f3423b4694f85d256e8",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "b3de1493ba922a5e47f3d12fbf10a594998a914089965589968c5c3d13dce86f",
+        "solution/gold.patch": "b64b2bbf926d76deffd078e14e290879ecf18916492aed7a27a3aefe9bebf0a1"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "astanin/python-tabulate",
+      "task_id": "astanin__python-tabulate-362",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/astanin__python-tabulate-362",
+      "image": "docker.io/swerebenchv2/astanin-python-tabulate@sha256:83882724892e98b4ab38209f60d2d0fb866fc938ada42edc2115bd1d4404b484",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "test"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "bcba3ec33d11f25a6f9ebc5e300a17b12b08a2999c7c5eaa21491a03ec3a12f8",
+        "instruction.md": "eba3e704abcd5bbb6a8624c6e10727c7670f6d9348b312bf79de27f4fdb77826",
+        "tests/test.sh": "39f8b48f9f3bd61a9bc25afd1365c1c37e10783acba85af492e48336e2061bf2",
+        "tests/config.json": "af435bcee3e93dc2b1d3896bcd889d484da33d8ec003c2017c0c5ccc6aa7430a",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "14a546c454b614b64b844139d65f67ee3ff43ae56da02391741985b15eb13663",
+        "solution/gold.patch": "43beb14fbf03d5ad51b6578c28cd3e41ac2d0355ae18edd37d5b1ea9874d48b2"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "robotpy/cxxheaderparser",
+      "task_id": "robotpy__cxxheaderparser-73",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/robotpy__cxxheaderparser-73",
+      "image": "docker.io/swerebenchv2/robotpy-cxxheaderparser@sha256:b5d517b37f34cc86c789de887855ed6c7677c0553c4892d480e4e3467977bcf6",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_template.py",
+        "tests/test_fn.py",
+        "tests/test_class.py"
+      ],
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      },
+      "files_sha256": {
+        "task.toml": "4c7bcae48988bf3a593d54ea677e1abefb8199f3f70659bffe096b9add6c6466",
+        "instruction.md": "e72da5c55eda9cf8210dc295d8211c10a0dcd0aef4e3920771433def1b341d99",
+        "tests/test.sh": "b45214ab5f0938c3536061c83bb961ef8d5cfdc161227f887bd30962b5a1096d",
+        "tests/config.json": "1db387d708282f508627984992cab01fe506f608a571d87ccac8efb4f08ed87c",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "f35da57c18a948d173a3081064667fc7303a32937fda86182df13f584af83ad2",
+        "solution/gold.patch": "5c3cfa85540467f5407616b0080c09c5561c80d830c10437ef5b467cbea76b3b"
+      }
+    }
+  ],
+  "seed": 42
+}

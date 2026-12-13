@@ -6,13 +6,11 @@ import json
 import os
 import subprocess
 import sys
-from collections import Counter
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
 from debugmas.config import REPO_ROOT, load_experiment_config
 from debugmas.data import repo_fetch
-from debugmas.data.repo_tasks import FINAL_DATASETS, read_manifest, select_final
+from debugmas.data.repo_tasks import file_hash, read_manifest
 from debugmas.eval.repo_grader import validate_task
 from debugmas.experiment.repo_runner import DEBATE, MATRIX, run
 
@@ -33,9 +31,7 @@ def add_run_options(parser, *, final: bool) -> None:
         parser.add_argument("--fetch-missing", action="store_true")
     else:
         parser.add_argument("--config", required=True)
-    parser.add_argument(
-        "--solvers", nargs="+", choices=MATRIX, default=MATRIX if final else MATRIX[:2]
-    )
+    parser.add_argument("--solvers", nargs="+", choices=MATRIX, default=MATRIX[:2])
 
 
 def run_command(args, *, final: bool) -> int:
@@ -47,9 +43,13 @@ def run_command(args, *, final: bool) -> int:
         if manifest is None:
             raise ValueError("Provide --manifest or configure repository_study.manifest.")
         repeats = args.repeats if args.repeats is not None else (study.repeats if study else 1)
-        if study and args.live:
+        if final and not study:
+            raise ValueError("A frozen repository study is required.")
+        if study:
             if manifest.resolve() != fixed_manifest.resolve():
                 raise ValueError("Use the manifest configured for the frozen study.")
+            if file_hash(manifest) != study.manifest_sha256:
+                raise ValueError("The frozen manifest checksum has changed.")
             if repeats != study.repeats:
                 raise ValueError(f"The frozen study uses {study.repeats} repeat(s).")
         if args.validated_out is not None and not args.check_only:
@@ -60,14 +60,9 @@ def run_command(args, *, final: bool) -> int:
             if not args.check_only:
                 raise ValueError("--fetch-missing requires --check-only.")
             repo_fetch.materialize(manifest, REPO_ROOT / "data" / "repo_harbor")
-        tasks = read_manifest(manifest, final=final, require_both=not args.check_only)
-        if study and args.live:
-            if Counter(task.dataset for task in tasks) != dict.fromkeys(
-                FINAL_DATASETS, study.tasks_per_dataset
-            ):
-                raise ValueError(
-                    f"The frozen study requires {study.tasks_per_dataset} tasks per dataset."
-                )
+        tasks = read_manifest(manifest, final=final)
+        if study and len(tasks) != study.tasks_per_dataset:
+            raise ValueError(f"The frozen study requires {study.tasks_per_dataset} tasks.")
         if args.pull_images:
             if args.pull_timeout_s < 1:
                 raise ValueError("The image pull timeout must be positive.")
@@ -80,14 +75,20 @@ def run_command(args, *, final: bool) -> int:
                         ("docker", "pull", image), check=True, timeout=args.pull_timeout_s
                     )
         if args.check_only:
-            checks = [validate_task(task) for task in tasks]
+            checks = []
+            for task in tasks:
+                check = validate_task(task)
+                checks.append(check)
+                public = check.get("public")
+                print(
+                    f"{task.task_id}  empty={check['empty'].passed}  "
+                    f"reference={check['reference'].passed}  "
+                    f"public={public.status if public is not None else 'n/a'}  "
+                    f"validated={check['validated']}",
+                    flush=True,
+                )
             if args.validated_out is not None:
                 write_validation(manifest, args.validated_out, checks)
-            print(
-                json.dumps(
-                    checks, default=lambda obj: asdict(obj) if is_dataclass(obj) else str(obj)
-                )
-            )
             return 0 if all(check["validated"] for check in checks) else 1
         if not (args.run_tag and args.max_usd is not None):
             raise ValueError("Provide --run-tag and --max-usd for a live run.")
@@ -112,36 +113,6 @@ def run_command(args, *, final: bool) -> int:
         return 2
 
 
-def select_command(args) -> int:
-    try:
-        rows = json.loads(args.candidates.read_text())["tasks"]
-        dev = json.loads(args.dev_manifest.read_text())
-        dev_repos = {row["repo"] for row in dev["tasks"]}
-        chosen = select_final(rows, count_per_dataset=args.count, dev_repos=dev_repos)
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        # Input paths are relative to the original manifest.
-        for row in chosen:
-            row["task_dir"] = os.path.relpath(
-                (args.candidates.parent / row["task_dir"]).resolve(), args.out.parent.resolve()
-            )
-        args.out.write_text(
-            json.dumps(
-                {
-                    "split": "test",
-                    "seed": 42,
-                    "dev_repos": sorted(dev_repos),
-                    "tasks": chosen,
-                },
-                indent=2,
-            )
-            + "\n"
-        )
-        return 0
-    except (ValueError, KeyError, OSError) as exc:
-        print(f"Selection failed: {exc}", file=sys.stderr)
-        return 2
-
-
 def write_validation(source: Path, destination: Path, checks: list[dict]) -> None:
     payload = json.loads(source.read_text())
     by_id = {(check["dataset"], check["task_id"]): check for check in checks}
@@ -154,6 +125,8 @@ def write_validation(source: Path, destination: Path, checks: list[dict]) -> Non
             "reference_status": check["reference"].status,
             "reference_passed": check["reference"].passed,
         }
+        if check.get("public") is not None:
+            row["validation"]["public_status"] = check["public"].status
         for key in ("task_dir", "row", "archive", "reference"):
             if row.get(key):
                 row[key] = os.path.relpath(
@@ -163,22 +136,3 @@ def write_validation(source: Path, destination: Path, checks: list[dict]) -> Non
     with destination.open("x", encoding="utf-8") as file:
         json.dump(payload, file, indent=2)
         file.write("\n")
-
-
-def fetch_command(args) -> int:
-    try:
-        repo_fetch.fetch(
-            dataset=args.dataset,
-            task_id=args.task_id,
-            repo=args.repo,
-            revision=args.revision,
-            manifest=args.out,
-            task_root=args.task_root,
-            confirmed_bug=args.python_bug,
-            repo_dir=args.repo_dir,
-        )
-        print(f"Candidate manifest: {args.out}")
-        return 0
-    except (ValueError, KeyError, OSError) as exc:
-        print(f"Task download failed: {exc}", file=sys.stderr)
-        return 2

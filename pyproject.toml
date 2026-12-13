@@ -1,7 +1,7 @@
 [project]
 name = "debugmas"
 version = "0.1.0"
-description = "Multi-agent Python debugger on ConDefects"
+description = "Repository-level Python debugging experiments on SWE-rebench"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "openai>=1.40",

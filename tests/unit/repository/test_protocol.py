@@ -1,12 +1,12 @@
+import hashlib
 import json
 
 import pytest
 
-from debugmas.data.repo_tasks import read_manifest, select_final
+from debugmas.data.repo_tasks import ARTIFACTS, CONTROLS, file_hash, read_manifest
 from debugmas.experiment.repo_runner import _key, _read_rows, _write_rows
 from debugmas.report.repo_report import summarize
 
-PRO = "swe-bench-pro-v2"
 REBENCH = "swe-rebench-v2.1"
 
 
@@ -17,26 +17,81 @@ def test_final_manifest_cannot_be_loaded_as_dev(tmp_path):
         read_manifest(path, final=False)
 
 
-def test_select_validated_bugs_with_disjoint_repositories():
-    template = {"language": "python", "kind": "bug", "validated": True}
-    rows = [
-        {**template, "dataset": dataset, "repo": repo, "task_id": task}
-        for dataset, repo, task in [
-            (PRO, "org/p1", "pro"),
-            (PRO, "org/dev", "dev"),
-            (REBENCH, "org/p1", "overlap"),
-            (REBENCH, "org/p2", "rebench"),
-        ]
-    ]
-    expected = ["pro", "rebench"]
-    for candidates in (rows, list(reversed(rows))):
-        selected = select_final(candidates, count_per_dataset=1, dev_repos={"org/dev"})
-        assert [row["task_id"] for row in selected] == expected
+def test_only_frozen_bugs_are_used():
+    from debugmas.config import REPO_ROOT, load_experiment_config
+
+    config = load_experiment_config(REPO_ROOT / "configs/repo/experiment.yaml")
+    study = config.repository_study
+    path = REPO_ROOT / study.manifest
+    assert file_hash(path) == study.manifest_sha256
+    manifest = json.loads(path.read_text())
+    tasks = manifest["tasks"]
+    assert len(tasks) == len({row["task_id"] for row in tasks}) == study.tasks_per_dataset == 7
+    assert study.repeats == 1
+    assert len({row["repo"] for row in tasks}) == 6
+    assert {row["dataset"] for row in tasks} == {REBENCH}
+    assert not {row["repo"] for row in tasks}.intersection(manifest["dev_repos"])
+    for row in tasks:
+        assert row["public_tests"] and not row["quality_flags"]
+        assert row["validated"] and row["validation"] == CONTROLS
+        assert set(row["files_sha256"]) == set(ARTIFACTS)
+        assert "@sha256:" in row["image"]
+
+
+@pytest.mark.parametrize(
+    "override,reason",
+    [
+        ({"dataset": "other"}, "not permitted"),
+        ({"public_tests": []}, "public checks"),
+        ({"quality_flags": ["flaky"]}, "quality flags"),
+        ({"validation": {**CONTROLS, "public_status": "tests_failed"}}, "record validation"),
+        ({"repo": "ORG/dev"}, "overlap"),
+    ],
+)
+def test_unfit_tasks_are_rejected_before_loading_files(tmp_path, override, reason):
+    row = {
+        "repo": "org/test",
+        "dataset": REBENCH,
+        "task_id": "task",
+        "validated": True,
+        "validation": CONTROLS,
+        "public_tests": ["pytest"],
+        **override,
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps({"split": "test", "dev_repos": ["org/dev"], "tasks": [row]}))
+    with pytest.raises(ValueError, match=reason):
+        read_manifest(path, final=True)
+
+
+def test_api_failures_and_paired_outcomes_are_separate_from_grading():
+    left = {
+        **_episode(),
+        "status": "llm_error",
+        "usage": {"total": 25, "failed_calls": 2, "calls": 3},
+    }
+    right = {
+        **_episode(),
+        "solver": "single_agent",
+        "final_grade": {"status": "graded", "passed": True},
+    }
+    report = summarize([left, right])
+    workflow = next(row for row in report["summary"] if row["solver"] == "workflow")
+    assert workflow["model_calls"] == 5
+    assert workflow["api_errors"] == 1
+    assert workflow["failed_calls"] == 2
+    assert workflow["infra_errors"] == 0
+    assert report["comparisons"][0]["paired_episodes"] == {
+        "both": 0,
+        "left_only": 0,
+        "right_only": 1,
+        "neither": 0,
+    }
 
 
 def _episode() -> dict:
     return {
-        "dataset": PRO,
+        "dataset": REBENCH,
         "task_id": "id",
         "solver": "workflow",
         "repeat_idx": 0,
@@ -66,11 +121,9 @@ def test_repetitions_and_first_final_statuses(tmp_path):
 
 
 def test_combining_final_runs_requires_full_coverage_and_matching_protocol(tmp_path):
-    import hashlib
-
     from debugmas.report.repo_report import combine_final_runs
 
-    manifest = json.dumps({"tasks": [{"dataset": PRO, "task_id": "id"}]})
+    manifest = json.dumps({"tasks": [{"dataset": REBENCH, "task_id": "id"}]})
     digest = hashlib.sha256(manifest.encode()).hexdigest()
 
     def write_run(solver, *, model="fixed", row=True):
@@ -121,7 +174,7 @@ def test_live_final_manifest_requires_preflight(tmp_path):
                 "split": "test",
                 "tasks": [
                     {
-                        "dataset": PRO,
+                        "dataset": REBENCH,
                         "task_id": "unvalidated",
                         "repo": "org/subproject",
                         "language": "python",
@@ -135,67 +188,39 @@ def test_live_final_manifest_requires_preflight(tmp_path):
         read_manifest(path, final=True)
 
 
-def test_fetch_pinned_harbor_candidate_without_network(monkeypatch, tmp_path):
-    from debugmas.data import repo_fetch
-
-    requests = []
-    digest = "a" * 64
-    meta = (
-        '[environment]\ndocker_image = "docker.io/test@sha256:' + digest + '"\n'
-        '[metadata]\nrepo = "org/subproject"\nlanguage = "python"\n'
-    )
-
-    def download(url, headers=None):
-        requests.append(url)
-        return (meta if url.endswith("/task.toml") else "test fixture").encode(), None
-
-    monkeypatch.setattr(repo_fetch, "_download", download)
-    manifest = tmp_path / "candidates" / "task.json"
-    repo_fetch.fetch(
-        dataset=REBENCH,
-        task_id="org__subproject-1",
-        repo="org/subproject",
-        revision="a" * 40,
-        manifest=manifest,
-        task_root=tmp_path / "raw",
-        confirmed_bug=True,
-    )
-    task = read_manifest(manifest, final=True, require_both=False)[0]
-    assert task.spec.image.endswith(digest)
-    assert task.reference is not None
-    assert len(requests) == 7
-    assert all("a" * 40 in url for url in requests)
-
-
 def test_restore_frozen_artifacts_without_resolving_the_image_again(monkeypatch, tmp_path):
     from debugmas.data import repo_fetch
 
     task_root = tmp_path / "artifacts"
     revision = "a" * 40
     task_id = "org__subproject-1"
-    relative = f"artifacts/{PRO}/{revision}/{task_id}"
+    relative = f"artifacts/{REBENCH}/{revision}/{task_id}"
     row = {
-        "dataset": PRO,
+        "dataset": REBENCH,
         "revision": revision,
         "task_id": task_id,
         "task_dir": relative,
-        "image": f"ghcr.io/example/image@sha256:{'b' * 64}",
+        "files_sha256": dict.fromkeys(ARTIFACTS, hashlib.sha256(b"fixture").hexdigest()),
+        "image": f"docker.io/example/image@sha256:{'b' * 64}",
     }
     manifest = tmp_path / "frozen.json"
     manifest.write_text(json.dumps({"split": "test", "tasks": [row]}))
     urls = []
 
-    def download(url, headers=None):
-        assert "raw.githubusercontent.com" in url
+    def download(url):
+        assert "huggingface.co" in url and revision in url
         urls.append(url)
-        return b"fixture", None
+        return b"fixture"
 
     monkeypatch.setattr(repo_fetch, "_download", download)
     repo_fetch.materialize(manifest, task_root)
     repo_fetch.materialize(manifest, task_root)
-    assert len(urls) == 8
+    assert len(urls) == 7
     assert (tmp_path / relative / "tests/test.sh").read_bytes() == b"fixture"
     assert json.loads(manifest.read_text())["tasks"] == [row]
+    (tmp_path / relative / "instruction.md").write_text("changed")
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        repo_fetch.materialize(manifest, task_root)
 
 
 def test_final_solver_groups_use_the_same_frozen_tasks(monkeypatch, tmp_path):
@@ -208,9 +233,10 @@ def test_final_solver_groups_use_the_same_frozen_tasks(monkeypatch, tmp_path):
     manifest.write_text("{}")
     config = tmp_path / "study.yaml"
     config.write_text(
-        "repository_study:\n  manifest: study.json\n  tasks_per_dataset: 1\n  repeats: 1\n"
+        f"repository_study:\n  manifest_sha256: {file_hash(manifest)}\n"
+        "  manifest: study.json\n  tasks_per_dataset: 1\n  repeats: 1\n"
     )
-    tasks = [SimpleNamespace(dataset=dataset) for dataset in (PRO, REBENCH)]
+    tasks = [SimpleNamespace(dataset=REBENCH)]
     calls = []
     monkeypatch.setattr(repo_cli, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(repo_cli, "read_manifest", lambda *_args, **_kwargs: tasks)
@@ -224,6 +250,7 @@ def test_final_solver_groups_use_the_same_frozen_tasks(monkeypatch, tmp_path):
     parser.add_argument("--config")
     repo_cli.add_run_options(parser, final=True)
     flags = ["--config", str(config), "--live", "--run-tag", "frozen", "--max-usd", "2"]
+    assert parser.parse_args(flags).solvers == repo_cli.MATRIX[:2]
     for group in (repo_cli.MATRIX[:2], repo_cli.MATRIX[2:]):
         assert (
             repo_cli.run_command(parser.parse_args([*flags, "--solvers", *group]), final=True) == 0
@@ -238,6 +265,8 @@ def test_final_solver_groups_use_the_same_frozen_tasks(monkeypatch, tmp_path):
         ["--solvers", "mas_debate"],
     ):
         assert repo_cli.run_command(parser.parse_args([*flags, *extra]), final=True) == 2
+    manifest.write_text("changed")
+    assert repo_cli.run_command(parser.parse_args(flags), final=True) == 2
     assert len(calls) == 2
 
 
@@ -251,7 +280,7 @@ def test_save_validation_relocates_task_path(tmp_path):
         json.dumps(
             {
                 "split": "test",
-                "tasks": [{"dataset": PRO, "task_id": "id", "task_dir": "original"}],
+                "tasks": [{"dataset": REBENCH, "task_id": "id", "task_dir": "original"}],
             }
         )
     )
@@ -260,7 +289,7 @@ def test_save_validation_relocates_task_path(tmp_path):
         final,
         [
             {
-                "dataset": PRO,
+                "dataset": REBENCH,
                 "task_id": "id",
                 "validated": True,
                 "empty": Grade("graded", False),
@@ -322,7 +351,7 @@ def test_smith_unittest_reads_old_ids_and_descriptions(tmp_path):
     }
 
 
-def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_path):
+def test_harbor_has_output_directory_before_the_verifier(monkeypatch, tmp_path):
     import subprocess
 
     from debugmas.data.repo_tasks import PreparedRepo
@@ -340,7 +369,7 @@ def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_pa
             assert destination == "/tests/"
 
         def read_output(self, path):
-            return {"/logs/verifier/reward.txt": "1\n", "/logs/verifier/output.json": "{}"}.get(
+            return {"/logs/verifier/reward.txt": "1\n", "/logs/verifier/report.json": "{}"}.get(
                 path
             )
 
@@ -350,7 +379,7 @@ def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_pa
 
     monkeypatch.setattr(repo_grader, "bounded_check", verify)
     task = PreparedRepo(
-        PRO,
+        REBENCH,
         "test-one",
         "org/project",
         "revision",
@@ -360,3 +389,32 @@ def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_pa
         tmp_path,
     )
     assert repo_grader._harbor(task, ContainerProbe()) == repo_grader.Grade("graded", True, "{}")
+
+
+@pytest.mark.parametrize("passes", [True, False])
+def test_preflight_requires_working_public_tests(monkeypatch, tmp_path, passes):
+    from types import SimpleNamespace
+
+    from debugmas.contracts.repository import ToolResult
+    from debugmas.eval import repo_grader
+
+    reference = tmp_path / "patch"
+    reference.write_text("repair")
+    task = SimpleNamespace(
+        dataset=REBENCH,
+        task_id="test",
+        tests_dir=tmp_path,
+        spec=SimpleNamespace(public_tests=("pytest",)),
+        reference=reference,
+    )
+    monkeypatch.setattr(
+        repo_grader, "grade", lambda _task, diff, **kwargs: repo_grader.Grade("graded", bool(diff))
+    )
+    monkeypatch.setattr(
+        repo_grader,
+        "check_public",
+        lambda _task: ToolResult(passes, "", "ok" if passes else "tests_failed"),
+    )
+    assert repo_grader.validate_task(task)["validated"] is passes
+    task.spec.public_tests = ()
+    assert not repo_grader.validate_task(task)["validated"]
