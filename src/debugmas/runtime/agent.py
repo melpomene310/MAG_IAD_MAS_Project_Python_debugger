@@ -8,13 +8,16 @@ from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
-from debugmas.config import load_prompt
+from debugmas.config import load_prompt, render
 from debugmas.contracts.repository import AgentResponse, PatchSnapshot, RepoWorkspace
 from debugmas.experiment.repo_trace import submitted
 from debugmas.experiment.tracing import TaskTracer
 from debugmas.llm.client import ChatModel, LLMError
 from debugmas.runtime.budget import Budget
 from debugmas.tools.repository import invoke, schemas
+
+_EDIT = {"replace_text", "apply_patch"}
+_INSPECT = {"search", "list_files", "read_file", "get_diff", "run_reproducer", "run_public_tests"}
 
 
 def _trim_history(messages: list[dict[str, Any]], keep: int) -> None:
@@ -56,13 +59,31 @@ class Runtime:
         messages = [{"role": "system", "content": prompt}]
         if history:
             messages.extend(m for m in deepcopy(history) if m["role"] != "system")
-        messages.append({"role": "user", "content": instruction})
         tool_schemas = schemas(tools)
         start_usage, start_tokens = self.budget.usage, self.budget.tokens_spent
+
+        def remaining(role_calls: int) -> dict[str, int]:
+            tokens = self.budget.remaining_tokens
+            if token_limit is not None:
+                tokens = min(
+                    tokens, max(0, token_limit - (self.budget.tokens_spent - start_tokens))
+                )
+            return {
+                "episode_calls": self.budget.remaining_calls,
+                "role_calls": min(role_calls, self.budget.remaining_calls),
+                "available_tokens": tokens,
+                "seconds": int(self.budget.remaining_time_s),
+            }
+
+        intro = render(load_prompt("repo_budget.md"), budget=json.dumps(remaining(max_calls)))
+        messages.append({"role": "user", "content": f"{instruction}\n\n{intro.strip()}"})
         content, status = "", "call_limit"
         submissions: list[PatchSnapshot] = []
-        checks: Counter[tuple[str, str]] = Counter()
-        for _ in range(max_calls):
+        checkpoint: PatchSnapshot | None = None
+        checks: Counter[tuple[str, str, str]] = Counter()
+        idle = 0
+        can_edit = bool(_EDIT.intersection(tools))
+        for index in range(max_calls):
             _trim_history(messages, self.keep_tool_results)
             # Bytes plus message overhead are a conservative proxy until provider usage is known.
             estimated_input = len(
@@ -118,6 +139,7 @@ class Runtime:
             if not response.tool_calls:
                 status = "complete"
                 break
+            remind = False
             for call in response.tool_calls:
                 if call.name not in tools:
                     result = {"ok": False, "status": "invalid", "output": "Tool is unavailable."}
@@ -129,21 +151,49 @@ class Runtime:
                     except (TypeError, ValueError):
                         args = None
                     result, patch = invoke(workspace, call.name, args)
-                    if call.name in {"replace_text", "apply_patch"} and result["ok"]:
+                    if call.name in _EDIT and result["ok"]:
                         checks.clear()
-                    if call.name == "run_reproducer" and result["status"] in {"ok", "tests_failed"}:
-                        key = (result["status"], result["output"])
+                        idle = 0
+                        remind = False
+                        if "submit" in tools and not submissions:
+                            # Capture the diff before the workspace deadline.
+                            saved_result, snapshot = invoke(workspace, "submit", {})
+                            if snapshot is not None:
+                                checkpoint = replace(snapshot, author=role, step=step)
+                            elif saved_result["status"] != "timeout":
+                                checkpoint = None  # The edit may have reverted all changes.
+                    elif call.name in _INSPECT:
+                        idle += 1
+                        key = (call.name, result["status"], result["output"])
                         checks[key] += 1
-                        if checks[key] >= 3:
+                        if checks[key] % 3 == 0 or (can_edit and idle % 6 == 0):
                             result["feedback"] = load_prompt("repo_repeated_check.md").strip()
+                            remind = True
                     if patch is not None:
+                        remind = False
                         saved = replace(patch, author=role, step=step)
                         submissions.append(saved)
                         submitted(self.tracer, saved)
+                result["remaining"] = remaining(max_calls - index - 1)
                 self.tracer.emit("tool_call", agent=role, step=step, tool=call.name, result=result)
                 messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)}
                 )
+            # Keep guidance separate from untrusted tool output. Complete the entire
+            # tool-call batch first so every call has a matching reply.
+            if remind and index + 1 < max_calls and not self.budget.exhausted():
+                messages.append(
+                    {"role": "user", "content": load_prompt("repo_repeated_check.md").strip()}
+                )
+        if not submissions and checkpoint and status in {"budget_limit", "call_limit", "timeout"}:
+            submissions.append(checkpoint)
+            self.tracer.emit(
+                "patch_recovered",
+                agent=role,
+                step=checkpoint.step,
+                result={"snapshot_id": checkpoint.snapshot_id, "reason": status},
+            )
+            submitted(self.tracer, checkpoint)
         return AgentResponse(
             content, messages, self.budget.usage - start_usage, status, tuple(submissions)
         )

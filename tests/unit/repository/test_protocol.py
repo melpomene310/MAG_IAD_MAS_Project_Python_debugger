@@ -26,9 +26,11 @@ def test_only_frozen_bugs_are_used():
     assert file_hash(path) == study.manifest_sha256
     manifest = json.loads(path.read_text())
     tasks = manifest["tasks"]
-    assert len(tasks) == len({row["task_id"] for row in tasks}) == study.tasks_per_dataset == 7
+    assert len(tasks) == len({row["task_id"] for row in tasks}) == study.tasks_per_dataset == 15
     assert study.repeats == 1
-    assert len({row["repo"] for row in tasks}) == 6
+    assert len({row["repo"] for row in tasks}) == 11
+    assert sum(row["cohort"] == "new" for row in tasks) == 8
+    assert sum(row["cohort"] == "previous" for row in tasks) == 7
     assert {row["dataset"] for row in tasks} == {REBENCH}
     assert not {row["repo"] for row in tasks}.intersection(manifest["dev_repos"])
     for row in tasks:
@@ -76,7 +78,7 @@ def test_api_failures_and_paired_outcomes_are_separate_from_grading():
         "final_grade": {"status": "graded", "passed": True},
     }
     report = summarize([left, right])
-    workflow = next(row for row in report["summary"] if row["solver"] == "workflow")
+    workflow = next(row for row in report["diagnostics"] if row["solver"] == "workflow")
     assert workflow["model_calls"] == 5
     assert workflow["api_errors"] == 1
     assert workflow["failed_calls"] == 2
@@ -114,10 +116,18 @@ def test_repetitions_and_first_final_statuses(tmp_path):
     _write_rows(journal, [{**row, "repeat_idx": 1}])
     rows = _read_rows(journal)
     assert len({_key(r) for r in rows}) == 2
-    metrics = summarize(rows)["summary"][0]
-    assert metrics["first_success"] == 1
-    assert metrics["final_success"] == 0
+    report = summarize(rows)
+    metrics = report["summary"][0]
+    assert report["diagnostics"][0]["first_success"] == 1
+    assert metrics["resolution_rate"] == 0
+    assert metrics["patch_rate"] == 1
     assert metrics["cost_per_success"] is None
+
+
+@pytest.mark.parametrize("patch", [None, {"diff": "   "}, {"diff": ""}])
+def test_empty_diffs_are_not_patches(patch):
+    row = {**_episode(), "final_patch": patch}
+    assert summarize([row])["summary"][0]["patch_rate"] == 0
 
 
 def test_combining_final_runs_requires_full_coverage_and_matching_protocol(tmp_path):
@@ -418,3 +428,58 @@ def test_preflight_requires_working_public_tests(monkeypatch, tmp_path, passes):
     assert repo_grader.validate_task(task)["validated"] is passes
     task.spec.public_tests = ()
     assert not repo_grader.validate_task(task)["validated"]
+
+
+def test_three_metrics_and_independent_cohort(tmp_path):
+    import csv
+
+    from debugmas.report.repo_report import save_report
+
+    rows = [
+        {**_episode(), "task_id": "old", "final_patch": None},
+        {**_episode(), "task_id": "new-bad"},
+        {**_episode(), "task_id": "new-fixed", "final_grade": {"status": "graded", "passed": True}},
+    ]
+    manifest = {
+        "tasks": [
+            {"dataset": REBENCH, "task_id": r["task_id"], "cohort": r["task_id"].split("-")[0]}
+            for r in rows
+        ]
+    }
+    save_report(rows, tmp_path, manifest)
+    with (tmp_path / "summary.csv").open() as stream:
+        summary = list(csv.DictReader(stream))[0]
+    assert set(summary) == {
+        "solver",
+        "dataset",
+        "episodes",
+        "tasks",
+        "resolution_rate",
+        "patch_rate",
+        "cost_per_success",
+    }
+    assert float(summary["resolution_rate"]) == pytest.approx(1 / 3)
+    assert float(summary["patch_rate"]) == pytest.approx(2 / 3)
+    assert float(summary["cost_per_success"]) == pytest.approx(0.3)
+    new = json.loads((tmp_path / "metrics.json").read_text())["new_tasks"][0]
+    assert (new["tasks"], new["resolution_rate"], new["patch_rate"]) == (2, 0.5, 1)
+    assert new["cost_per_success"] == pytest.approx(0.2)
+
+
+def test_unverified_tasks_can_only_be_preflighted(tmp_path, monkeypatch):
+    from debugmas.data import repo_tasks
+
+    row = {
+        "dataset": REBENCH,
+        "task_id": "fresh",
+        "repo": "org/project",
+        "language": "python",
+        "kind": "bug",
+        "public_tests": ["pytest"],
+    }
+    manifest = tmp_path / "fresh.json"
+    manifest.write_text(json.dumps({"split": "test", "tasks": [row]}))
+    monkeypatch.setattr(repo_tasks, "_from_harbor", lambda row, root: row["task_id"])
+    assert read_manifest(manifest, final=True, preflight=True) == ["fresh"]
+    with pytest.raises(ValueError, match="record validation"):
+        read_manifest(manifest, final=True)

@@ -44,7 +44,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "e647b8a331f9a52efc986e0171f1c29c67574a4ceb45e1483b4662f44c1a9117",
         "solution/gold.patch": "7f5cfb951e7689c20c426b3cc56aeb550804ddd77b5eec5bcfda9fb8898d9c58"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -84,7 +85,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "fcde55f86a8d4e3df70442f4a03aad64ab61be0b22d4da1b215aa1d3e535e15d",
         "solution/gold.patch": "591fb73093e75868163c3b6f33dfa56369d7f24000912e9772dfd6f1b3381d48"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -125,7 +127,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "8f74e6c86f6fbbab0f01e3fddd32072df6b3b117723bcf407ecdea32bddf2ef7",
         "solution/gold.patch": "c7b2b2c954ea2c10d8cb904c141ef654becbfe837fb06eedc2bc0287645f27ba"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -165,7 +168,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "a18a5f9ff00088b0b0ebca01f7285644be7ff2b55998ebf4bf300eeb36ff28b6",
         "solution/gold.patch": "ee7c6d72110c9bf2c9d770483f170e55c6fd0584527f1527a5e2868f34c944b5"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -205,7 +209,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "b3de1493ba922a5e47f3d12fbf10a594998a914089965589968c5c3d13dce86f",
         "solution/gold.patch": "b64b2bbf926d76deffd078e14e290879ecf18916492aed7a27a3aefe9bebf0a1"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -245,7 +250,8 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "14a546c454b614b64b844139d65f67ee3ff43ae56da02391741985b15eb13663",
         "solution/gold.patch": "43beb14fbf03d5ad51b6578c28cd3e41ac2d0355ae18edd37d5b1ea9874d48b2"
-      }
+      },
+      "cohort": "previous"
     },
     {
       "dataset": "swe-rebench-v2.1",
@@ -287,6 +293,343 @@
         "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
         "tests/test.patch": "f35da57c18a948d173a3081064667fc7303a32937fda86182df13f584af83ad2",
         "solution/gold.patch": "5c3cfa85540467f5407616b0080c09c5561c80d830c10437ef5b467cbea76b3b"
+      },
+      "cohort": "previous"
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "robotpy/cxxheaderparser",
+      "task_id": "robotpy__cxxheaderparser-56",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/robotpy__cxxheaderparser-56",
+      "image": "docker.io/swerebenchv2/robotpy-cxxheaderparser@sha256:3df439ca85e1d4041d43acca2453684659e251e04f087e30d7c26333e6562a64",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "9e4050377873322fe7af2e8d3da00c11ebaf793a3b5a175d4eb46ffb3bc17477",
+        "instruction.md": "df6f0c7497d7722409e7e06016b16a0fce8616761f37272f780fe15acf3d3ca2",
+        "tests/test.sh": "f4b74ce1ccae1fcd1aac9ebc30a216f0257b9029990611d3baf366f5cb0f9868",
+        "tests/config.json": "c165d31cb1899090564d417c266d9c868322c4d179680bdb567e6e2d471e0a58",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "f85e08b57cdac341d73cfc4489a4b5c9c8fe1f97ca0a07fef1533681b7d477d7",
+        "solution/gold.patch": "7a2503dd8ba5053c3f6cb3b571dcb821ce794a0fbf7d76a922f5e46e9ae90afe"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_misc.py",
+        "tests/test_tokfmt.py",
+        "tests/test_fn.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "astropy/pyvo",
+      "task_id": "astropy__pyvo-204",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/astropy__pyvo-204",
+      "image": "docker.io/swerebenchv2/astropy-pyvo@sha256:75a4e2def7b6c8bef15663b1962bbcebe5bd359cd60c86329e5262dbe0b0d7bc",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "08b6084f153cb1d11c7f0f9d23c10ac82436e1242492775c3e83736130d9ce6d",
+        "instruction.md": "55ba3642cd9ccff26c1149a7cf97e856f67187b4e8a07543fef3dd48805a52c0",
+        "tests/test.sh": "775927c897f028c2d32e7562c6b510bbeffc0cfe4b2250dad351cf30ccea66fb",
+        "tests/config.json": "8cd8d86b6778dba252916436570f08889fe05305b89d66a9fc36eab6f6b3659b",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "5ed5d24140fd03f94655925746a8150ded777b12454da4c8291aff8615f97f51",
+        "solution/gold.patch": "35406fdaaf3d1d2286c21f875fdbc6f94cd2f83f4d37ce8675d90e96756882a5"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "pyvo/io/vosi/tests"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "python-semver/python-semver",
+      "task_id": "python-semver__python-semver-292",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/python-semver__python-semver-292",
+      "image": "docker.io/swerebenchv2/python-semver-python-semver@sha256:9cd3cc4644f16fc73cbc6365d011c1a26b47a0fe7417bd535eab38aefc8d7f5d",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "d6dce192f42bff4e4039504d8d05d693308f18d9a4ce3365b39b3ed79d51fbe9",
+        "instruction.md": "bd67376c10fda4207cbe41b738a6969bb08243909d9584ffde518bd87d8c332e",
+        "tests/test.sh": "8d12d11f67dd7bf927cdb9f10e5e2a2a6b438dd31c1a971a3334b6f665c76ac4",
+        "tests/config.json": "3920e535c54c3dbe36f45dd86db0c7ba1ad1f5e8374fb8f2b72275488babbb6f",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "8d498465ca82223d9255793436516dc0131468f075b57dd3d12e65ca16fd138d",
+        "solution/gold.patch": "3ebc2f816cebf7c4eae6b2ddbb6f15da552a32350826d533193e7f302108c2b5"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "test_semver.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "scrapy/itemloaders",
+      "task_id": "scrapy__itemloaders-22",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/scrapy__itemloaders-22",
+      "image": "docker.io/swerebenchv2/scrapy-itemloaders@sha256:09cfdb98ade28151a7bc3ccbfc468630125db3de0f3c334a8ef4eea4541bbd07",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "5e18ed4bfa52604098908a78d11fc8abe2ff1b894acfb6296ee62859ae6af8c5",
+        "instruction.md": "5cfbd49cd5412f85b0818f32ebf5bacad6993fa4da69d5bb2399da87625c667d",
+        "tests/test.sh": "93ba652b74b9368d248d4b985cb4d76ecc3c4efc7880243c21749074b06b0469",
+        "tests/config.json": "2e5c22bd3f294859dfb3adb5709390df6cf4e71a8845c2ced4b23bb0de1a65db",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "890b2a3950d2143acbee279c31f116179b2c98d10998ea7387ea8f79788bdbc9",
+        "solution/gold.patch": "a1a21649d55c96553f274422a4e6749e95260c787e86bfbfc3cb46e98ad87956"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_base_loader.py",
+        "tests/test_output_processor.py",
+        "tests/test_nested_loader.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "jonathanj/cacofonix",
+      "task_id": "jonathanj__cacofonix-12",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/jonathanj__cacofonix-12",
+      "image": "docker.io/swerebenchv2/jonathanj-cacofonix@sha256:467daf876665163feb69e5e0a3c5c878b24134b6f2a0a8b58b8d8e4cdd948f45",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "a8fe52684d4271a8b01e2e4d6ab29e9dd1febdaa4edca56f27b3655f9336f9f3",
+        "instruction.md": "90e4cba675143ab680024bd1e3f880beecfd23d90433d00f57477fda54723d0b",
+        "tests/test.sh": "efa5707b564ef0d694a4d87f0737c0b66a7af43ad8e9793faaea8aaeb5a70cd7",
+        "tests/config.json": "3ad66eac5d6d432f8ae0c33fff8dcbd0481a40e05ddc2f0e73ea06304d95ad11",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "dbf720d5b570c229eb02c5c49ca10947055dfea5557c7de577d3c14956f74d19",
+        "solution/gold.patch": "efc2ee27e9bd83b3d6d52cf344887b366ef82e3d857404fd7b0624d2c293fbad"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "src/cacofonix/test/test_version_detection.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "ameily/pypsi",
+      "task_id": "ameily__pypsi-52",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/ameily__pypsi-52",
+      "image": "docker.io/swerebenchv2/ameily-pypsi@sha256:54a5efc4ddccfca5465048f1d24d87874929298c6bd0b1db37bef3417097498d",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "98cbe4b6c4710b372e732123583d1b65fece3c635910dab88051734590f2b249",
+        "instruction.md": "d66af8fa8ad74d2816828e48544a10955304995752c6f9e5599d0dd781d33339",
+        "tests/test.sh": "2b560ae8b57b856ce2a028c10f4ea27ef4adb2ae994013dac6005fa2f7ccb2da",
+        "tests/config.json": "63edc7c69ada83ec99ff16acd496befb61360caf82f0284a93397fab870f7ae4",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "933b42f93f7ddca21937ebfbfa94fa1f0b1c0e1094146c34640e2f57409d0dba",
+        "solution/gold.patch": "79df2b2fc2779bbb5c06fbf2fd920a932ca11ce70a0a2a3184b36d65a829cda8"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "test/test_completers/test_path_completer.py",
+        "test/test_commands/test_pwd.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "lidatong/dataclasses-json",
+      "task_id": "lidatong__dataclasses-json-123",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/lidatong__dataclasses-json-123",
+      "image": "docker.io/swerebenchv2/lidatong-dataclasses-json@sha256:1ec4ee05bc0c54f29ab245afb50c3477e6ddaff94f074002680cd2e5df0bcfb4",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "4e3ec9fe6e3ba149a3305176fdff2d0a287330ff536bc829914dc8a0da7b2196",
+        "instruction.md": "551b31c69f60db2d8bff42053bfe52094d9d23218f6ad0a2ccca83b6da8b8fd2",
+        "tests/test.sh": "e7da91fec06a5076a1c63a49e23382021b42dd0296ca302199ab6a30bb81f205",
+        "tests/config.json": "c0acbb8dc881d45f29ea9c550dcae321a4541694c290ff5edf00a48945abf32b",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "0db0410568ea8b81875d6e3bf81cd52deb31ca7d0a6586e9e019af8d1e14ca2e",
+        "solution/gold.patch": "ad6113729debe6e54da12b1b8a71fa607a60d8b64a736fe5a4f2e6ec86a24a58"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_schema.py",
+        "tests/test_metadata.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
+      }
+    },
+    {
+      "dataset": "swe-rebench-v2.1",
+      "repo": "python-semver/python-semver",
+      "task_id": "python-semver__python-semver-365",
+      "revision": "0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09",
+      "task_dir": "../../data/repo_harbor/swe-rebench-v2.1/0e0ee91c0e8b09472167ed6edc36dd22dd8e4c09/python-semver__python-semver-365",
+      "image": "docker.io/swerebenchv2/python-semver-python-semver@sha256:1445e249a0a21b4d8027948bbcbc45eefe2166426271eb71bc73472eac5fb81a",
+      "kind": "bug",
+      "language": "python",
+      "quality_flags": [],
+      "files_sha256": {
+        "task.toml": "803697364eaa917556eee4fbb35ecaf2f641d0222a137964bfb82c5787ef7782",
+        "instruction.md": "d331d6744ca9b2f25c345a65bbae0b2691a287e29752f2c71edd4809cdad1fb1",
+        "tests/test.sh": "77edc59818ba478db38a799bdb6f76e994a17547506f21b10de3ee0f7af030aa",
+        "tests/config.json": "6cf627f89fed149b6147ebae288c114e1f63d79cb06650c6ad2f17fd72250190",
+        "tests/grade.py": "0ef426151ac8749e332e2873333d0b14e8c0fc1c4e4ebef7e0215eceeed49b95",
+        "tests/test.patch": "441a8ee8555ef5585454d9604e2b091b589d6db18a2c722d3a13490b5bbdf73f",
+        "solution/gold.patch": "9a90ac6bcf5b756bd5aaebfbcc3c775f3e739ab0a23a7d35c40dbf6203f0aa4b"
+      },
+      "public_tests": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "addopts=",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_bump.py",
+        "tests/test_compare.py",
+        "tests/test_parsing.py"
+      ],
+      "cohort": "new",
+      "validated": true,
+      "validation": {
+        "empty_status": "graded",
+        "empty_passed": false,
+        "reference_status": "graded",
+        "reference_passed": true,
+        "public_status": "ok"
       }
     }
   ],

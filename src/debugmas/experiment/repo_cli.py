@@ -60,7 +60,7 @@ def run_command(args, *, final: bool) -> int:
             if not args.check_only:
                 raise ValueError("--fetch-missing requires --check-only.")
             repo_fetch.materialize(manifest, REPO_ROOT / "data" / "repo_harbor")
-        tasks = read_manifest(manifest, final=final)
+        tasks = read_manifest(manifest, final=final, preflight=args.check_only)
         if study and len(tasks) != study.tasks_per_dataset:
             raise ValueError(f"The frozen study requires {study.tasks_per_dataset} tasks.")
         if args.pull_images:
@@ -80,6 +80,8 @@ def run_command(args, *, final: bool) -> int:
                 check = validate_task(task)
                 checks.append(check)
                 public = check.get("public")
+                if public is not None and not public.ok:
+                    print(public.output[-1200:], file=sys.stderr, flush=True)
                 print(
                     f"{task.task_id}  empty={check['empty'].passed}  "
                     f"reference={check['reference'].passed}  "

@@ -310,6 +310,7 @@ def run(
     if min(prices[0], prices[2]) <= 0 or prices[1] < 0:
         raise ValueError("Set the model's input and output prices for budget enforcement.")
     model = _make_model(resolved, settings)
+    manifest_bytes = manifest.read_bytes()
     metadata = {
         "commit": _git("rev-parse", "HEAD"),
         "model_interface_hash": model_interface_hash(),
@@ -320,7 +321,7 @@ def run(
             for name in sorted({task.dataset for task in tasks})
         },
         "expected_episodes": len(tasks) * len(configs) * repeats,
-        "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
         "configs": [cfg.model_dump() for cfg in selected],
         "model": resolved,
     }
@@ -344,7 +345,8 @@ def run(
         )
         + "\n"
     )
-    (out / "manifest.json").write_bytes(manifest.read_bytes())
+    (out / "manifest.json").write_bytes(manifest_bytes)
+    frozen = json.loads(manifest_bytes)
     journal = out / "journal.jsonl"
     if old_rows:
         _write_rows(journal, old_rows)
@@ -372,14 +374,14 @@ def run(
                 (out / "stop_reason.txt").write_text(
                     "The next group would exceed the USD ceiling.\n"
                 )
-                save_report(rows, out)
+                save_report(rows, out, frozen)
                 return out
             items = _solve(task, list(group), out, repeat, model, prices)
             _write_rows(journal, items)
             rows.extend(items)
             completed.update(identities)
             spent += sum(row["accounted_api_cost"] for row in items)
-    save_report(rows, out)
+    save_report(rows, out, frozen)
     return out
 
 

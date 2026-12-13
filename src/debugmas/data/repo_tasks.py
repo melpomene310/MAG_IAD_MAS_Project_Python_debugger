@@ -130,7 +130,7 @@ def _from_smith(row: dict[str, Any], root: Path) -> PreparedRepo:
     )
 
 
-def read_manifest(path: Path, *, final: bool) -> list[PreparedRepo]:
+def read_manifest(path: Path, *, final: bool, preflight: bool = False) -> list[PreparedRepo]:
     payload = json.loads(path.read_text())
     expected = "test" if final else "dev"
     if payload["split"] != expected:
@@ -145,7 +145,9 @@ def read_manifest(path: Path, *, final: bool) -> list[PreparedRepo]:
             raise ValueError(f"Duplicate task or repository overlap: {identity}.")
         seen.add(identity)
         if final and row["dataset"] == FINAL_DATASET:
-            if row.get("validated") is not True or row.get("validation") != CONTROLS:
+            if not preflight and (
+                row.get("validated") is not True or row.get("validation") != CONTROLS
+            ):
                 raise ValueError(f"Run the benchmark controls and record validation: {identity}.")
             if not row.get("public_tests") or row.get("quality_flags"):
                 raise ValueError(f"Require public checks and no quality flags: {identity}.")

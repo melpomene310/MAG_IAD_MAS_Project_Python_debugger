@@ -1,0 +1,1 @@
+Remaining resources for this role {{budget}}. The role call allowance is part of the episode allowance. Input history and output both use tokens. Each tool result updates the remaining resources. Leave room to complete your role's deliverable.

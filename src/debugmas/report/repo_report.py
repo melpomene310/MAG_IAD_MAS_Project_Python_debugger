@@ -27,6 +27,7 @@ def summarize(rows: list[dict]) -> dict:
     for row in rows:
         groups[row["dataset"], row["solver"]].append(row)
     summary = []
+    diagnostics = []
     for (dataset, solver), group in sorted(groups.items()):
         n = len(group)
         successes = sum(r["final_grade"]["passed"] for r in group)
@@ -37,9 +38,19 @@ def summarize(rows: list[dict]) -> dict:
                 "solver": solver,
                 "episodes": n,
                 "tasks": len({r["task_id"] for r in group}),
-                "final_success": successes / n,
+                "resolution_rate": successes / n,
+                "patch_rate": sum(
+                    bool((r["final_patch"] or {}).get("diff", "").strip()) for r in group
+                )
+                / n,
+                "cost_per_success": cost / successes if successes else None,
+            }
+        )
+        diagnostics.append(
+            {
+                "dataset": dataset,
+                "solver": solver,
                 "first_success": sum(r["first_grade"]["passed"] for r in group) / n,
-                "no_patch": sum(r["final_patch"] is None for r in group) / n,
                 "median_seconds": median(r["wall_time_s"] for r in group),
                 "total_tokens": sum(r["usage"]["total"] for r in group),
                 "model_calls": sum(
@@ -50,8 +61,6 @@ def summarize(rows: list[dict]) -> dict:
                     for r in group
                 ),
                 "failed_calls": sum(r["usage"].get("failed_calls", 0) for r in group),
-                "cost_per_episode": cost / n,
-                "cost_per_success": cost / successes if successes else None,
                 "actual_api_cost": sum(r["actual_api_cost"] for r in group),
                 "accounted_api_cost": sum(
                     r.get("accounted_api_cost", r["actual_api_cost"]) for r in group
@@ -108,11 +117,19 @@ def summarize(rows: list[dict]) -> dict:
                     ),
                 }
             )
-    return {"summary": summary, "comparisons": comparisons}
+    return {"summary": summary, "diagnostics": diagnostics, "comparisons": comparisons}
 
 
-def save_report(rows: list[dict], out: Path) -> None:
+def save_report(rows: list[dict], out: Path, manifest: dict) -> None:
     report = summarize(rows)
+    new_tasks = {
+        (task["dataset"], task["task_id"])
+        for task in manifest["tasks"]
+        if task.get("cohort") == "new"
+    }
+    if new_tasks:
+        new_rows = [r for r in rows if (r["dataset"], r["task_id"]) in new_tasks]
+        report["new_tasks"] = summarize(new_rows)["summary"]
     (out / "metrics.json").write_text(json.dumps(report, indent=2) + "\n")
     (out / "tasks.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
@@ -125,6 +142,8 @@ def save_report(rows: list[dict], out: Path) -> None:
 
 
 def combine_final_runs(runs: list[Path], out: Path) -> None:
+    if not runs:
+        raise ValueError("Provide at least one final run.")
     merged = {}
     reference = None
     origins = []
@@ -164,5 +183,5 @@ def combine_final_runs(runs: list[Path], out: Path) -> None:
         merged.update(current)
         origins.append({"run": str(path), "commit": metadata["commit"]})
     out.mkdir(parents=True, exist_ok=False)
-    save_report(list(merged.values()), out)
+    save_report(list(merged.values()), out, manifest)
     (out / "sources.json").write_text(json.dumps(origins, indent=2) + "\n")

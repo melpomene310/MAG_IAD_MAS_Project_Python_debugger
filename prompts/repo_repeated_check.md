@@ -1,1 +1,1 @@
-At least three reproductions returned the same status and output since the last edit. Check which hypothesis remains unresolved. Use a distinguishing test, inspect relevant code, or finish if you have enough evidence.
+You have repeated observations or spent several actions investigating without editing. Decide what evidence is still missing. If the cause is clear, act on it within your role now. Otherwise choose a check that distinguishes the remaining hypotheses. Avoid repeating a check that already answered the question.
