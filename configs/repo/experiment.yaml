@@ -1,0 +1,12 @@
+results_dir: results
+max_attempts: 3
+max_steps: 30
+max_tokens_per_task: 300000
+task_timeout_s: 1800
+llm:
+  model: deepseek/deepseek-v4.1-flash-1017
+  temperature: 0
+  reasoning: {enabled: false}
+  max_output_tokens: 16384
+  max_retries: 0
+  cache_enabled: false

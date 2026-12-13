@@ -30,11 +30,14 @@ class EventSink:
 class TaskTracer:
     """Трассировщик, привязанный к одной задаче и решателю."""
 
-    def __init__(self, sink: EventSink, run_id: str, task_id: str, solver: str) -> None:
+    def __init__(
+        self, sink: EventSink, run_id: str, task_id: str, solver: str, **dimensions: str | int
+    ) -> None:
         self.sink = sink
         self.run_id = run_id
         self.task_id = task_id
         self.solver = solver
+        self.dimensions = dimensions
 
     def emit(
         self,
@@ -50,6 +53,7 @@ class TaskTracer:
         **extra: Any,
     ) -> None:
         rec: dict[str, Any] = {
+            **self.dimensions,
             "run_id": self.run_id,
             "task_id": self.task_id,
             "solver": self.solver,

@@ -1,7 +1,7 @@
 # Единственная точка входа. Все цели выполняются внутри контейнера app.
 # Если make уже запущен внутри контейнера (/.dockerenv), команды выполняются напрямую.
 PROFILE ?= default
-ENV_FILE ?= $(if $(filter default,$(PROFILE)),.env,.env.$(PROFILE))
+ENV_FILE ?= $(if $(filter default,$(PROFILE)),$(if $(wildcard .env),.env,.env.example),.env.$(PROFILE))
 COMPOSE := DEBUGMAS_ENV_FILE=$(ENV_FILE) docker compose
 
 ifeq ($(wildcard /.dockerenv),)
@@ -11,9 +11,15 @@ DC :=
 endif
 
 PY := $(DC) python -m debugmas
+BACKEND ?= condefects
+REPO_CONFIG ?= configs/repo/experiment.yaml
+DOCKER_CLI ?= $(shell command -v docker)
+DOCKER_SOCKET ?= /var/run/docker.sock
+REPO_PY := $(if $(DC),$(filter-out app,$(DC)) -v "$(DOCKER_SOCKET):/var/run/docker.sock" -v "$(DOCKER_CLI):/usr/local/bin/docker:ro" app) python -m debugmas
 
 PRESET ?= paper3
 SOLVER ?= workflow
+REPO_SOLVER ?= $(if $(filter command line environment,$(origin SOLVER)),$(SOLVER),repo_example)
 CONFIG ?= configs/workflow.yaml
 SPLIT ?= val
 RUNS ?=
@@ -22,7 +28,7 @@ TASK ?=
 ARGS ?=
 PILOT_ARGS ?=
 
-.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke run final report case lock
+.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select run final report case lock
 
 build:
 	$(COMPOSE) build
@@ -68,11 +74,35 @@ lint-targeted:
 smoke:
 	$(PY) smoke --solver $(SOLVER)
 
+repo-smoke:
+	$(PY) repo-smoke --solver $(REPO_SOLVER)
+
+repo-docker-smoke:
+	$(REPO_PY) repo-smoke --docker --solver $(REPO_SOLVER)
+
+repo-trace-examples:
+	$(REPO_PY) repo-smoke --docker --solver workflow
+	$(REPO_PY) repo-smoke --docker --solver single_agent
+	$(DC) python scripts/export_repo_trace_examples.py $(ARGS)
+
+repo-dev:
+	$(REPO_PY) repo-dev --config $(REPO_CONFIG) $(ARGS)
+
+repo-fetch:
+	$(PY) repo-fetch $(ARGS)
+
+repo-select:
+	$(PY) repo-select $(ARGS)
+
 run:
 	$(PY) run --config $(CONFIG) --split $(SPLIT) $(ARGS)
 
 final:
+ifeq ($(BACKEND),repository)
+	$(REPO_PY) repo-final --config $(REPO_CONFIG) --run-tag "$(RUN_TAG)" $(ARGS)
+else
 	$(PY) final --config $(CONFIG) --run-tag $(RUN_TAG)
+endif
 
 report:
 	$(PY) report $(RUNS)

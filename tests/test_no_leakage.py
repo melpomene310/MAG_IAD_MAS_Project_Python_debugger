@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "debugmas"
-PROTECTED = ("solvers", "tools", "llm", "sandbox")
+PROTECTED = ("solvers", "tools", "llm", "sandbox", "contracts", "runtime")
 # общие модули, которые импортируются решателями и инструментами
 SHARED = ("feedback.py", "config.py", "data/schema.py", "experiment/tracing.py")
 FORBIDDEN_NAMES = {"GroundTruth", "load_ground_truth", "save_ground_truth", "GROUND_TRUTH_FILE"}

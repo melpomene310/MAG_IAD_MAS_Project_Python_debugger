@@ -1,0 +1,103 @@
+"""Aggregate repository episodes without collapsing repetitions or patch identities."""
+
+from __future__ import annotations
+
+import csv
+import json
+import random
+from collections import defaultdict
+from pathlib import Path
+from statistics import mean, median
+
+from debugmas.experiment.repo_runner import MATRIX
+
+
+def paired_bootstrap(left: dict[str, float], right: dict[str, float]) -> dict:
+    diff = [left[task] - right[task] for task in sorted(left.keys() & right.keys())]
+    if not diff:
+        return {"tasks": 0, "difference": None, "ci95": None}
+    rng = random.Random(42)
+    draws = sorted(mean(rng.choices(diff, k=len(diff))) for _ in range(10_000))
+    return {"tasks": len(diff), "difference": mean(diff), "ci95": [draws[249], draws[9749]]}
+
+
+def summarize(rows: list[dict]) -> dict:
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for row in rows:
+        groups[row["dataset"], row["solver"]].append(row)
+    summary = []
+    for (dataset, solver), group in sorted(groups.items()):
+        n = len(group)
+        successes = sum(r["final_grade"]["passed"] for r in group)
+        cost = sum(r["cost"] for r in group)
+        summary.append(
+            {
+                "dataset": dataset,
+                "solver": solver,
+                "episodes": n,
+                "tasks": len({r["task_id"] for r in group}),
+                "final_success": successes / n,
+                "first_success": sum(r["first_grade"]["passed"] for r in group) / n,
+                "no_patch": sum(r["final_patch"] is None for r in group) / n,
+                "median_seconds": median(r["wall_time_s"] for r in group),
+                "total_tokens": sum(r["usage"]["total"] for r in group),
+                "cost_per_episode": cost / n,
+                "cost_per_success": cost / successes if successes else None,
+                "actual_api_cost": sum(r["actual_api_cost"] for r in group),
+                "unknown_api_requests": sum(r["unknown_api_requests"] for r in group),
+                "infra_errors": sum(r["final_grade"]["status"] == "infra_error" for r in group),
+                "budget_exhaustion": sum(
+                    r["status"] in {"budget_limit", "call_limit", "timeout"} for r in group
+                )
+                / n,
+            }
+        )
+    comparisons = []
+    pairs = ((2, 1), (3, 1), (2, 0), (3, 0), (2, 4), (3, 5))
+    for dataset in sorted({r["dataset"] for r in rows}):
+        for a_idx, b_idx in pairs:
+            a, b = MATRIX[a_idx], MATRIX[b_idx]
+            left = {(r["task_id"], r["repeat_idx"]): r for r in groups[dataset, a]}
+            right = {(r["task_id"], r["repeat_idx"]): r for r in groups[dataset, b]}
+            if not left or not right:
+                continue
+            a_tasks: dict[str, list[float]] = defaultdict(list)
+            b_tasks: dict[str, list[float]] = defaultdict(list)
+            ci_tasks: dict[str, list[float]] = defaultdict(list)
+            for key in sorted(left.keys() & right.keys()):
+                x, y = left[key], right[key]
+                a_tasks[key[0]].append(float(x["final_grade"]["passed"]))
+                b_tasks[key[0]].append(float(y["final_grade"]["passed"]))
+                if (
+                    x["final_grade"]["status"] != "infra_error"
+                    and y["final_grade"]["status"] != "infra_error"
+                ):
+                    ci_tasks[key[0]].append(a_tasks[key[0]][-1] - b_tasks[key[0]][-1])
+            comparisons.append(
+                {
+                    "dataset": dataset,
+                    "left": a,
+                    "right": b,
+                    **paired_bootstrap(
+                        {key: mean(x) for key, x in a_tasks.items()},
+                        {key: mean(y) for key, y in b_tasks.items()},
+                    ),
+                    "without_infra": paired_bootstrap(
+                        {k: mean(v) for k, v in ci_tasks.items()}, dict.fromkeys(ci_tasks, 0.0)
+                    ),
+                }
+            )
+    return {"summary": summary, "comparisons": comparisons}
+
+
+def save_report(rows: list[dict], out: Path) -> None:
+    report = summarize(rows)
+    (out / "metrics.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "tasks.jsonl").write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    )
+    if report["summary"]:
+        with (out / "summary.csv").open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(report["summary"][0]))
+            writer.writeheader()
+            writer.writerows(report["summary"])

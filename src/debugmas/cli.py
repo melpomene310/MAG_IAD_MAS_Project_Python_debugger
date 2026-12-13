@@ -167,6 +167,49 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_repo_dev(args: argparse.Namespace) -> int:
+    from debugmas.experiment.repo_cli import run_command
+
+    return run_command(args, final=False)
+
+
+def cmd_repo_final(args: argparse.Namespace) -> int:
+    from debugmas.experiment.repo_cli import run_command
+
+    if args.verbose:
+        print("ОШИБКА: final запрещает подробный вывод (-v)", file=sys.stderr)
+        return 2
+    return run_command(args, final=True)
+
+
+def cmd_repo_fetch(args: argparse.Namespace) -> int:
+    from debugmas.experiment.repo_cli import fetch_command
+
+    return fetch_command(args)
+
+
+def cmd_repo_select(args: argparse.Namespace) -> int:
+    from debugmas.experiment.repo_cli import select_command
+
+    return select_command(args)
+
+
+def cmd_repo_smoke(args: argparse.Namespace) -> int:
+    from debugmas.experiment.repo_smoke import smoke
+    from debugmas.sandbox.repo_docker import DockerFailure
+
+    try:
+        result, passed = smoke(args.solver, Path(args.out), docker=args.docker)
+    except (ValueError, DockerFailure, OSError) as exc:
+        print(f"ОШИБКА: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"{result.solver}: fixture_success={int(passed)}, status={result.status}, "
+        f"trace={Path(args.out) / result.trace_id / 'trace.jsonl'}"
+    )
+    return 0 if passed else 1
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     from debugmas.report.report import build_report
 
@@ -232,6 +275,43 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--config", default=str(CONFIGS_DIR / "smoke.yaml"))
     s.add_argument("--set", action="append")
     s.set_defaults(func=cmd_smoke)
+
+    from debugmas.experiment.repo_cli import add_run_options
+
+    s = sub.add_parser("repo-dev", help="прогон или техническая проверка SWE-smith")
+    add_run_options(s, final=False)
+    s.set_defaults(func=cmd_repo_dev)
+
+    s = sub.add_parser("repo-final", help="защищённый режим для финальных репозиториев")
+    s.add_argument("--config", required=True)
+    add_run_options(s, final=True)
+    s.set_defaults(func=cmd_repo_final)
+
+    from debugmas.data.repo_tasks import FINAL_DATASETS
+
+    s = sub.add_parser("repo-fetch", help="скачать закреплённую задачу Harbor")
+    s.add_argument("--dataset", choices=FINAL_DATASETS, required=True)
+    s.add_argument("--task-id", required=True)
+    s.add_argument("--repo", required=True)
+    s.add_argument("--revision", required=True)
+    s.add_argument("--out", type=Path, required=True)
+    s.add_argument("--task-root", type=Path, default=Path("data/repo_harbor"))
+    s.add_argument("--repo-dir")
+    s.add_argument("--python-bug", action="store_true")
+    s.set_defaults(func=cmd_repo_fetch)
+
+    s = sub.add_parser("repo-select", help="сформировать выборку из проверенных задач")
+    s.add_argument("--candidates", type=Path, required=True)
+    s.add_argument("--dev-manifest", type=Path, required=True)
+    s.add_argument("--out", type=Path, required=True)
+    s.add_argument("--count", type=int, default=40)
+    s.set_defaults(func=cmd_repo_select)
+
+    s = sub.add_parser("repo-smoke", help="проверить решатель репозиториев без сети")
+    s.add_argument("--solver", default="repo_example")
+    s.add_argument("--out", default="results/repo_smoke")
+    s.add_argument("--docker", action="store_true")
+    s.set_defaults(func=cmd_repo_smoke)
 
     s = sub.add_parser("report", help="построить report.md по запускам")
     s.add_argument("runs", nargs="*")

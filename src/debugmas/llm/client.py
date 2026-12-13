@@ -41,9 +41,14 @@ class LLMResponse:
     raw_usage: dict[str, Any] | None = None
     cache_hit: bool = False
     latency_s: float = 0.0  # исходная задержка (для попадания в кэш — сохранённая)
+    continuation_fields: dict[str, Any] = field(default_factory=dict)
 
     def assistant_message(self) -> dict[str, Any]:
-        msg: dict[str, Any] = {"role": "assistant", "content": self.content or ""}
+        msg: dict[str, Any] = {
+            "role": "assistant",
+            "content": self.content or "",
+            **self.continuation_fields,
+        }
         if self.tool_calls:
             msg["tool_calls"] = [tc.to_dict() for tc in self.tool_calls]
         return msg
@@ -53,6 +58,7 @@ class LLMResponse:
             "content": self.content,
             "tool_calls": [tc.to_dict() for tc in self.tool_calls],
             "finish_reason": self.finish_reason,
+            "continuation_fields": self.continuation_fields,
         }
 
 
@@ -164,7 +170,33 @@ class LLMClient:
     def chat(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
     ) -> LLMResponse:
+        return self._chat(messages, tools)
+
+    def chat_bounded(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        max_output: int,
+        remaining_s: float,
+    ) -> LLMResponse:
+        """One charged attempt under the repository episode's remaining limits."""
+        if remaining_s <= 0 or max_output < 1:
+            raise LLMError("No call capacity remains.")
+        return self._chat(messages, tools, max_output=max_output, remaining_s=remaining_s)
+
+    def _chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        *,
+        max_output: int | None = None,
+        remaining_s: float | None = None,
+    ) -> LLMResponse:
         params = self._params()
+        if max_output is not None:
+            params["max_tokens"] = min(max_output, params.get("max_tokens", max_output))
+        retries = self.max_retries if remaining_s is None else 0
+        timeout = self.timeout_s if remaining_s is None else min(remaining_s, self.timeout_s)
         key = None
         if self.cache is not None:
             key = cache_key(self.base_url, self.model, messages, tools, params, self.repeat_idx)
@@ -174,13 +206,19 @@ class LLMClient:
 
         failed = Usage()
         last_exc: Exception | None = None
-        for attempt in range(self.max_retries + 1):
+        for attempt in range(retries + 1):
             start = time.monotonic()
             try:
                 kwargs: dict[str, Any] = {"model": self.model, "messages": messages, **params}
                 if tools:
                     kwargs["tools"] = tools
-                resp = self._create(kwargs)
+                if remaining_s is not None:
+                    kwargs["timeout"] = timeout
+                resp = (
+                    self._create(kwargs)
+                    if remaining_s is None
+                    else self._create_bounded(kwargs, timeout)
+                )
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 failed.failed_calls += 1
@@ -194,7 +232,7 @@ class LLMClient:
                     )
                 else:
                     failed.failed_without_usage += 1  # расход неизвестен — не заменяем нулём
-                if not _is_retryable(exc) or attempt == self.max_retries:
+                if not _is_retryable(exc) or attempt == retries:
                     break
                 delay = min(self.backoff_max_s, self.backoff_base_s * (2**attempt))
                 log.warning("LLM: %s; повтор %d через %.1f с", exc, attempt + 1, delay)
@@ -215,12 +253,15 @@ class LLMClient:
 
     def _create(self, kwargs: dict[str, Any]) -> Any:
         """Вызов API с жёстким общим таймаутом."""
+        return self._create_bounded(kwargs, self.timeout_s)
+
+    def _create_bounded(self, kwargs: dict[str, Any], timeout: float) -> Any:
         pool = ThreadPoolExecutor(max_workers=1)
         fut = pool.submit(self._client.chat.completions.create, **kwargs)
         try:
-            return fut.result(timeout=self.timeout_s)
+            return fut.result(timeout=timeout)
         except FutureTimeout as exc:
-            raise HardTimeout(f"нет ответа за {self.timeout_s:.0f} с") from exc
+            raise HardTimeout(f"нет ответа за {timeout:.0f} с") from exc
         finally:
             pool.shutdown(wait=False)
 
@@ -240,6 +281,11 @@ class LLMClient:
             usage=usage,
             raw_usage=usage_to_dict(getattr(resp, "usage", None)),
             latency_s=latency,
+            continuation_fields={
+                field: value
+                for field in ("reasoning_details", "reasoning_content")
+                if (value := getattr(msg, field, None)) is not None
+            },
         )
 
     @staticmethod
@@ -255,5 +301,6 @@ class LLMClient:
             usage=usage,
             raw_usage=u.get("raw"),
             cache_hit=True,
+            continuation_fields=r.get("continuation_fields") or {},
             latency_s=float(hit.get("latency_s", 0.0)),
         )

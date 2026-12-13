@@ -73,6 +73,12 @@ MODEL_INTERFACE_PATHS = (
 def model_interface_hash() -> str:
     """Fingerprint all committed files that can change messages sent to the LLM."""
     paths = [*sorted(PROMPTS_DIR.glob("*.md")), *(REPO_ROOT / p for p in MODEL_INTERFACE_PATHS)]
+    package = REPO_ROOT / "src" / "debugmas"
+    paths.extend(sorted((package / "runtime").rglob("*.py")))
+    paths.extend(sorted((package / "contracts").rglob("*.py")))
+    paths.extend(path for path in sorted((package / "solvers").rglob("*.py")) if path not in paths)
+    paths.extend(sorted((package / "tools").glob("repository.py")))
+    paths.extend(sorted((package / "llm").glob("client.py")))
     digest = hashlib.sha256()
     for path in paths:
         digest.update(str(path.relative_to(REPO_ROOT)).encode())

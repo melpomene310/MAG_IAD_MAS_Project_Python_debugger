@@ -1,0 +1,59 @@
+"""Resource accounting shared by all roles in a repository episode."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+from debugmas.llm.usage import Usage
+
+
+@dataclass
+class Budget:
+    token_limit: int
+    call_limit: int
+    time_limit_s: float
+    usage: Usage = field(default_factory=Usage, init=False)
+    calls: int = field(default=0, init=False)
+    unreported_tokens: int = field(default=0, init=False)
+    started: float = field(default_factory=time.monotonic, init=False)
+
+    @property
+    def tokens_spent(self) -> int:
+        return self.usage.total + self.unreported_tokens
+
+    @property
+    def remaining_tokens(self) -> int:
+        return max(0, self.token_limit - self.tokens_spent)
+
+    @property
+    def remaining_calls(self) -> int:
+        return max(0, self.call_limit - self.calls)
+
+    @property
+    def remaining_time_s(self) -> float:
+        return max(0, self.time_limit_s - (time.monotonic() - self.started))
+
+    @property
+    def remaining_token_fraction(self) -> float:
+        return self.remaining_tokens / self.token_limit if self.token_limit else 0.0
+
+    def exhausted(self) -> bool:
+        return not (self.remaining_calls and self.remaining_tokens and self.remaining_time_s)
+
+    def allocate(self, *, estimated_input: int, max_output: int, role_remaining: int | None) -> int:
+        if self.exhausted():
+            return 0
+        remaining = self.remaining_tokens
+        if role_remaining is not None:
+            remaining = min(remaining, role_remaining)
+        output = min(remaining - estimated_input, max_output)
+        if output > 0:
+            self.calls += 1
+        return max(output, 0)
+
+    def record(self, usage: Usage, reserved: int) -> None:
+        self.usage = self.usage + usage
+        if usage.unknown_requests:
+            # Keep the cap conservative while reporting only measured tokens.
+            self.unreported_tokens += reserved

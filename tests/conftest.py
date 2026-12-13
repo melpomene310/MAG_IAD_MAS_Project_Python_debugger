@@ -76,3 +76,7 @@ def make_ctx(data_dir: Path):
         return ctx, llm, sink
 
     return _make
+
+
+# This project is tested inside its own repository workspace.
+collect_ignore = ["fixtures/repo_mini/project/tests/test_cart.py"]

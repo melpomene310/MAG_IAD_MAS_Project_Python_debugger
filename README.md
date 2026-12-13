@@ -2,6 +2,10 @@
 
 Учебный проект по курсу «Мультиагентные системы».
 
+## Исправление ошибок в репозиториях
+
+Запустите `make repo-smoke`, чтобы проверить общий интерфейс, тестовый репозиторий и работу с фейковой моделью. Репозиторные Workflow и Single Agent доступны через `make repo-smoke SOLVER=workflow` и `make repo-smoke SOLVER=single_agent`. [Команды и экспериментальный протокол](docs/repository-experiments.md) · [Задание разработчику MAS](docs/mas-handoff.md) · [Примеры трасс](examples/repository-traces/).
+
 ## Что мы делаем
 
 Берём небольшую программу на Python с ошибкой: решение задачи с соревнований AtCoder,
