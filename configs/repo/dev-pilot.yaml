@@ -1,0 +1,21 @@
+results_dir: results
+max_attempts: 3
+max_steps: 30
+max_tokens_per_task: 300000
+task_timeout_s: 900
+llm:
+  model: deepseek/deepseek-v4.1-flash-1017
+  temperature: 0
+  reasoning: {enabled: false}
+  max_output_tokens: 16384
+  timeout_s: 90
+  max_retries: 0
+  cache_enabled: false
+  provider:
+    only: [deepinfra/fp8]
+    allow_fallbacks: false
+    require_parameters: true
+    max_price: {prompt: 0.098, completion: 0.294, request: 0}
+  price_input_per_1m: 0.098
+  price_cached_input_per_1m: 0.00294
+  price_output_per_1m: 0.294

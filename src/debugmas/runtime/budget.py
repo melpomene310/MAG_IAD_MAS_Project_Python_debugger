@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -14,6 +15,8 @@ class Budget:
     call_limit: int
     time_limit_s: float
     usage: Usage = field(default_factory=Usage, init=False)
+    provider_priced_usage: Usage = field(default_factory=Usage, init=False)
+    provider_cost_usd: float = field(default=0.0, init=False)
     calls: int = field(default=0, init=False)
     unreported_tokens: int = field(default=0, init=False)
     started: float = field(default_factory=time.monotonic, init=False)
@@ -52,8 +55,19 @@ class Budget:
             self.calls += 1
         return max(output, 0)
 
-    def record(self, usage: Usage, reserved: int) -> None:
+    def record(self, usage: Usage, reserved: int, *, provider_cost: object = None) -> None:
         self.usage = self.usage + usage
+        if (
+            type(provider_cost) in (float, int)
+            and math.isfinite(provider_cost)
+            and provider_cost >= 0
+        ):
+            self.provider_cost_usd += provider_cost
+            self.provider_priced_usage = self.provider_priced_usage + usage
         if usage.unknown_requests:
             # Keep the cap conservative while reporting only measured tokens.
             self.unreported_tokens += reserved
+
+    def usd(self, prices: tuple[float, float, float]) -> float:
+        estimated = (self.usage - self.provider_priced_usage).cost(*prices)
+        return self.provider_cost_usd + estimated

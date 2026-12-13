@@ -92,7 +92,10 @@ class Runtime:
                 self.tracer.emit("llm_error", agent=role, step=step, usage=exc.usage.short())
                 status = "llm_error"
                 break
-            self.budget.record(response.usage, estimated_input + output_limit)
+            provider_cost = (response.raw_usage or {}).get("cost")
+            self.budget.record(
+                response.usage, estimated_input + output_limit, provider_cost=provider_cost
+            )
             messages.append(response.assistant_message())
             content = response.content or ""
             self.tracer.emit(
@@ -100,6 +103,7 @@ class Runtime:
                 agent=role,
                 step=step,
                 usage=response.usage.short(),
+                provider_cost_usd=provider_cost,
                 result={
                     "content": content,
                     "finish_reason": response.finish_reason,

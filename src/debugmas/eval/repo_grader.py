@@ -19,7 +19,7 @@ class Grade:
 
 def _harbor(task: PreparedRepo, container: Container) -> Grade:
     assert task.tests_dir is not None
-    container.checked("mkdir", "-p", "/tests", repo=False)
+    container.checked("mkdir", "-p", "/tests", "/logs/verifier", repo=False)
     container.copy_in(f"{task.tests_dir}/.", "/tests/")
     result = bounded_check(container, ("bash", "/tests/test.sh"), None, task.spec.check_timeout_s)
     reward = (container.read_output("/logs/verifier/reward.txt") or "").strip()
@@ -32,7 +32,19 @@ def _harbor(task: PreparedRepo, container: Container) -> Grade:
     return Grade("graded", reward == "1", detail)
 
 
-_SMITH_CHECK = """import json, sys, pytest
+_SMITH_SUMMARY = """
+print("DEBUGMAS_GRADE", json.dumps({
+    "exit": int(code),
+    "target_passed": sum(results.get(t) == "passed" for t in targets),
+    "target_failed": sum(results.get(t) == "failed" for t in targets),
+    "regression_passed": sum(results.get(t) == "passed" for t in regressions),
+    "observed": len(selected.intersection(results)),
+}))
+"""
+
+
+_SMITH_PYTEST_CHECK = (
+    """import json, sys, pytest
 targets, regressions = map(set, json.load(sys.stdin))
 selected = targets | regressions
 results = {}
@@ -48,14 +60,61 @@ class Observer:
 
 code = pytest.main(['-q', '-o', 'addopts=', '--tb=line', '-p', 'no:cacheprovider'],
                    plugins=[Observer()])
-print("DEBUGMAS_GRADE", json.dumps({
-    "exit": int(code),
-    "target_passed": sum(results.get(t) == "passed" for t in targets),
-    "target_failed": sum(results.get(t) == "failed" for t in targets),
-    "regression_passed": sum(results.get(t) == "passed" for t in regressions),
-    "observed": len(results),
-}))
 """
+    + _SMITH_SUMMARY
+)
+
+
+_SMITH_UNITTEST_CHECK = (
+    """import json, runpy, sys, unittest
+targets, regressions = map(set, json.load(sys.stdin))
+selected = targets | regressions
+results = {}
+
+class Observer(unittest.TextTestResult):
+    def record(self, test, outcome):
+        # SWE-smith stores unittest's older display IDs.
+        test_id = test.id()
+        class_id, method = test_id.rsplit(".", 1)
+        results[test_id] = outcome
+        results[f"{method} ({class_id})"] = outcome
+        results[f"{method} ({test_id})"] = outcome
+        if description := test.shortDescription():
+            results[description] = outcome
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.record(test, "passed")
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.record(test, "failed")
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self.record(test, "failed")
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        self.record(test, "skipped")
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            self.record(test, "failed")
+
+unittest.TextTestRunner.resultclass = Observer
+script = sys.argv[1]
+sys.argv[:] = [script, "-v"]
+try:
+    runpy.run_path(script, run_name="__main__")
+except SystemExit as exc:
+    code = exc.code or 0
+else:
+    code = 0
+"""
+    + _SMITH_SUMMARY
+)
 
 
 def _smith(task: PreparedRepo, container: Container, *, preflight_empty: bool) -> Grade:
@@ -63,9 +122,12 @@ def _smith(task: PreparedRepo, container: Container, *, preflight_empty: bool) -
     regressions = len(task.pass_to_pass)
     if not targets or not regressions:
         return Grade("infra_error", False, "Missing SWE-smith target or regression tests.")
+    command = ("python", "-c", _SMITH_PYTEST_CHECK)
+    if task.unittest_script:
+        command = ("python", "-c", _SMITH_UNITTEST_CHECK, task.unittest_script)
     result = bounded_check(
         container,
-        ("python", "-c", _SMITH_CHECK),
+        command,
         json.dumps([task.fail_to_pass, task.pass_to_pass]),
         task.spec.check_timeout_s,
     )

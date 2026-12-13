@@ -39,3 +39,13 @@ def test_one_budget_and_stage_caps():
     assert budget.remaining_calls == 2
     assert budget.allocate(estimated_input=8, max_output=8, role_remaining=12) == 4
     assert budget.remaining_calls == 1
+
+
+def test_budget_uses_provider_cost_when_available():
+    from debugmas.llm.usage import Usage
+
+    budget = Budget(12, 4, 60)
+    budget.record(Usage(input=5, calls=1), 5, provider_cost=0.003)
+    budget.record(Usage(output=5, calls=1), 5)
+    assert budget.usd((2.0, 2.0, 2.0)) == pytest.approx(0.00301)
+    assert budget.provider_priced_usage.calls == 1

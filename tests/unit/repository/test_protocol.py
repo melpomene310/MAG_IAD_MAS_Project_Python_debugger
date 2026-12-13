@@ -145,3 +145,84 @@ def test_save_validation_relocates_task_path(tmp_path):
     row = json.loads(final.read_text())["tasks"][0]
     assert row["validated"]
     assert row["task_dir"] == "../original"
+
+
+def test_configured_provider_prices_feed_both_router_and_accounting():
+    from debugmas.config import REPO_ROOT, Settings, load_experiment_config, resolve_llm
+    from debugmas.experiment.repo_runner import _make_model
+
+    config = load_experiment_config(REPO_ROOT / "configs/repo/dev-pilot.yaml")
+    settings = Settings(_env_file=None, price_output_per_1m=99, openai_api_key="test-key")
+    resolved = resolve_llm(config, settings)
+    parameters = _make_model(resolved, settings)._params()
+    assert parameters["extra_body"]["provider"]["allow_fallbacks"] is False
+    assert (
+        resolved["price_output_per_1m"]
+        == parameters["extra_body"]["provider"]["max_price"]["completion"]
+    )
+
+
+def test_smith_unittest_reads_old_ids_and_descriptions(tmp_path):
+    import subprocess
+    import sys
+
+    from debugmas.eval.repo_grader import _SMITH_UNITTEST_CHECK
+
+    script = tmp_path / "test_demo.py"
+    script.write_text(
+        "import unittest\n"
+        "class Unit(unittest.TestCase):\n"
+        "    def test_bad(self): self.assertEqual(0, 1)\n"
+        "    def test_good(self):\n"
+        "        'A named regression.'\n"
+        "        self.assertEqual(0, 0)\n"
+        "if __name__ == '__main__': unittest.main()\n"
+    )
+    result = subprocess.run(
+        (sys.executable, "-c", _SMITH_UNITTEST_CHECK, str(script)),
+        input=json.dumps([["test_bad (__main__.Unit)"], ["A named regression."]]),
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=10,
+    )
+    summary = json.loads(result.stdout.removeprefix("DEBUGMAS_GRADE "))
+    assert summary == {
+        "exit": 1,
+        "target_passed": 0,
+        "target_failed": 1,
+        "regression_passed": 1,
+        "observed": 2,
+    }
+
+
+def test_harbor_pro_has_output_directory_before_the_verifier(monkeypatch, tmp_path):
+    import subprocess
+
+    from debugmas.data.repo_tasks import PreparedRepo
+    from debugmas.eval import repo_grader
+    from debugmas.sandbox.repo_docker import ContainerSpec
+
+    class ContainerProbe:
+        prepared = False
+
+        def checked(self, *args, **kwargs):
+            self.prepared = args == ("mkdir", "-p", "/tests", "/logs/verifier")
+
+        def copy_in(self, source, destination):
+            assert source == f"{tmp_path}/."
+            assert destination == "/tests/"
+
+        def read_output(self, path):
+            return {"/logs/verifier/reward.txt": "1\n", "/logs/verifier/output.json": "{}"}.get(path)
+
+    def verify(container, *_args):
+        assert container.prepared
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(repo_grader, "bounded_check", verify)
+    task = PreparedRepo(
+        PRO, "test-one", "org/project", "revision", "Fix the issue.",
+        ContainerSpec("local", "/workspace"), None, tmp_path,
+    )
+    assert repo_grader._harbor(task, ContainerProbe()) == repo_grader.Grade("graded", True, "{}")

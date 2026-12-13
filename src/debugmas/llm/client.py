@@ -142,6 +142,7 @@ class LLMClient:
         backoff_base_s: float = 1.0,
         backoff_max_s: float = 60.0,
         sleep: Callable[[float], None] = time.sleep,
+        provider: dict[str, Any] | None = None,
     ) -> None:
         self.model = model
         self.base_url = base_url
@@ -149,6 +150,7 @@ class LLMClient:
         self.max_retries = max_retries
         self.max_output_tokens = max_output_tokens
         self.reasoning = reasoning
+        self.provider = provider
         self.cache = cache
         self.repeat_idx = repeat_idx
         self.backoff_base_s = backoff_base_s
@@ -163,8 +165,13 @@ class LLMClient:
         p: dict[str, Any] = {"temperature": self.temperature}
         if self.max_output_tokens:
             p["max_tokens"] = self.max_output_tokens
+        extra = {}
         if self.reasoning is not None:
-            p["extra_body"] = {"reasoning": self.reasoning}
+            extra["reasoning"] = self.reasoning
+        if self.provider is not None:
+            extra["provider"] = self.provider
+        if extra:
+            p["extra_body"] = extra
         return p
 
     def chat(

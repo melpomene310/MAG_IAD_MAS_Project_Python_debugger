@@ -50,6 +50,7 @@ RUN_LLM_KEYS = (
     "temperature",
     "max_output_tokens",
     "reasoning",
+    "provider",
     "repeat_idx",
     "fake",
 )
@@ -93,6 +94,10 @@ class LLMConfig(BaseModel):
     temperature: float = 0.0
     max_output_tokens: int | None = None
     reasoning: dict[str, Any] | None = None  # OpenRouter: {"enabled": false} и т.п.
+    provider: dict[str, Any] | None = None
+    price_input_per_1m: float | None = None
+    price_cached_input_per_1m: float | None = None
+    price_output_per_1m: float | None = None
     timeout_s: float | None = None
     max_retries: int | None = None
     cache_enabled: bool | None = None
@@ -186,12 +191,22 @@ def load_experiment_config(
 def resolve_llm(cfg: ExperimentConfig, settings: Settings) -> dict[str, Any]:
     """Итоговые параметры LLM: YAML поверх выбранного окружения."""
     llm = cfg.llm
+    price_input = (
+        settings.price_input_per_1m if llm.price_input_per_1m is None else llm.price_input_per_1m
+    )
+    price_output = (
+        settings.price_output_per_1m if llm.price_output_per_1m is None else llm.price_output_per_1m
+    )
+    price_cached = llm.price_cached_input_per_1m
+    if price_cached is None and llm.price_input_per_1m is None:
+        price_cached = settings.price_cached_input_per_1m
     return {
         "model": llm.model or settings.model,
         "base_url": settings.openai_base_url,
         "temperature": llm.temperature,
         "max_output_tokens": llm.max_output_tokens,
         "reasoning": llm.reasoning,
+        "provider": llm.provider,
         "timeout_s": llm.timeout_s if llm.timeout_s is not None else settings.llm_timeout_s,
         "max_retries": llm.max_retries if llm.max_retries is not None else settings.llm_max_retries,
         "cache_enabled": (
@@ -200,13 +215,9 @@ def resolve_llm(cfg: ExperimentConfig, settings: Settings) -> dict[str, Any]:
         "cache_dir": settings.llm_cache_dir,
         "repeat_idx": llm.repeat_idx,
         "fake": llm.fake,
-        "price_input_per_1m": settings.price_input_per_1m,
-        "price_output_per_1m": settings.price_output_per_1m,
-        "price_cached_input_per_1m": (
-            settings.price_cached_input_per_1m
-            if settings.price_cached_input_per_1m is not None
-            else settings.price_input_per_1m
-        ),
+        "price_input_per_1m": price_input,
+        "price_output_per_1m": price_output,
+        "price_cached_input_per_1m": price_input if price_cached is None else price_cached,
     }
 
 

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from debugmas.config import ExperimentConfig
 from debugmas.contracts.repository import RepoResult
 from debugmas.data.repo_tasks import PreparedRepo
@@ -73,4 +75,4 @@ def test_debate_uses_one_generation_and_matched_continuations(monkeypatch, tmp_p
     assert rows[0]["checkpoint_id"] == rows[1]["checkpoint_id"]
     assert rows[0]["first_patch"]["snapshot_id"] == rows[1]["first_patch"]["snapshot_id"]
     assert [row["usage"]["total"] for row in rows] == [120, 120]
-    assert [row["actual_api_cost"] for row in rows] == [0.00012, 0.00002]
+    assert [row["actual_api_cost"] for row in rows] == pytest.approx([0.00012, 0.00002])

@@ -8,7 +8,7 @@ import random
 import tomllib
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from debugmas.sandbox.repo_docker import ContainerSpec
@@ -29,6 +29,7 @@ class PreparedRepo:
     tests_dir: Path | None
     fail_to_pass: tuple[str, ...] = ()
     pass_to_pass: tuple[str, ...] = ()
+    unittest_script: str | None = None
 
 
 def manifest_hash(manifest: Path) -> str:
@@ -72,6 +73,11 @@ def _from_smith(row: dict[str, Any], root: Path) -> PreparedRepo:
     archive = (root / row["archive"]).resolve() if row.get("archive") else None
     ref = (root / row["reference"]).resolve() if row.get("reference") else None
     image = row.get("image", source["image_name"])
+    unittest_script = row.get("unittest_script")
+    if unittest_script is not None:
+        script = PurePosixPath(unittest_script)
+        if script.is_absolute() or ".." in script.parts or script.suffix != ".py":
+            raise ValueError("unittest_script must be a relative Python file.")
     return PreparedRepo(
         DEV_DATASET, row["task_id"], row["repo"], row["revision"], source["problem_statement"],
         ContainerSpec(
@@ -79,7 +85,7 @@ def _from_smith(row: dict[str, Any], root: Path) -> PreparedRepo:
             float(row.get("check_timeout_s", 180)), tuple(row.get("public_tests", ())),
             archive, source["patch"],
         ),
-        ref, None, tuple(source["FAIL_TO_PASS"]), tuple(source["PASS_TO_PASS"]),
+        ref, None, tuple(source["FAIL_TO_PASS"]), tuple(source["PASS_TO_PASS"]), unittest_script,
     )
 
 

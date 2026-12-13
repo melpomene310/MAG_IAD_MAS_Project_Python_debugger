@@ -45,6 +45,7 @@ def _make_model(resolved: dict[str, Any], settings: Settings) -> LLMClient:
         timeout_s=resolved["timeout_s"],
         max_output_tokens=resolved["max_output_tokens"],
         reasoning=resolved["reasoning"],
+        provider=resolved["provider"],
         max_retries=0,
     )
 
@@ -90,6 +91,7 @@ def _solve(
     checkpoint_id = None
     generation_usage = Usage()
     generation_unreported = 0
+    generation_cost_usd = 0.0
     try:
         with DockerWorkspaces(
             task.spec, remaining_s=lambda: budget_ref[0].remaining_time_s
@@ -122,6 +124,7 @@ def _solve(
                     "checkpoint_saved", result={"checkpoint_id": checkpoint_id}
                 )
                 generation_usage = budget.usage
+                generation_cost_usd = budget.usd(prices)
                 generation_time = time.monotonic() - budget.started
                 generation_calls = budget.calls
                 generation_unreported = budget.unreported_tokens
@@ -131,6 +134,8 @@ def _solve(
                     current.started -= generation_time
                     current.calls = generation_calls
                     current.usage = generation_usage
+                    current.provider_priced_usage = budget.provider_priced_usage
+                    current.provider_cost_usd = budget.provider_cost_usd
                     current.unreported_tokens = generation_unreported
                     budget_ref[0] = current
                     budgets.append(current)
@@ -199,6 +204,8 @@ def _solve(
             else {}
         )
         actual_usage = result.usage if index == 0 else result.usage - generation_usage
+        cost = current.usd(prices)
+        actual_cost = cost if index == 0 else max(0.0, cost - generation_cost_usd)
         rows.append(
             {
                 **asdict(result),
@@ -211,11 +218,12 @@ def _solve(
                 "final_grade": asdict(grading["final"]),
                 "candidate_grades": diagnostic,
                 "usage": result.usage.to_dict(),
-                "cost": result.usage.cost(*prices),
-                "actual_api_cost": actual_usage.cost(*prices),
+                "cost": cost,
+                "actual_api_cost": actual_cost,
+                "priced_provider_calls": current.provider_priced_usage.calls,
                 "unreported_tokens_bound": current.unreported_tokens,
                 "unknown_api_requests": actual_usage.unknown_requests,
-                "accounted_api_cost": actual_usage.cost(*prices)
+                "accounted_api_cost": actual_cost
                 + (
                     current.unreported_tokens
                     if index == 0
