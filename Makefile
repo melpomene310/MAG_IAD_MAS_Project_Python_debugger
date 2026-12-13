@@ -27,8 +27,10 @@ RUN_TAG ?=
 TASK ?=
 ARGS ?=
 PILOT_ARGS ?=
+DEEPSEEK_CONFIG := configs/repo/deepseek_small.yaml
+DEEPSEEK_SOLVERS := workflow single_agent mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review
 
-.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select run final report case lock
+.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select deepseek-dev deepseek-final run final report case lock
 
 build:
 	$(COMPOSE) build
@@ -94,6 +96,14 @@ repo-fetch:
 
 repo-select:
 	$(PY) repo-select $(ARGS)
+
+deepseek-dev:
+	$(MAKE) repo-dev PROFILE=openrouter REPO_CONFIG=$(DEEPSEEK_CONFIG) \
+		ARGS="--manifest data/repo-controls/deepseek-dev.json --live --repeats 1 --run-tag deepseek-dev-small --max-usd 0.40 --solvers $(DEEPSEEK_SOLVERS)"
+
+deepseek-final:
+	$(MAKE) final BACKEND=repository PROFILE=openrouter REPO_CONFIG=$(DEEPSEEK_CONFIG) RUN_TAG=deepseek-final-small \
+		ARGS="--manifest data/repo-controls/deepseek-final.json --live --repeats 1 --max-usd 1.85"
 
 run:
 	$(PY) run --config $(CONFIG) --split $(SPLIT) $(ARGS)

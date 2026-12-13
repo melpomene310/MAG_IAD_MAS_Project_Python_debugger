@@ -11,6 +11,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from debugmas.config import REPO_ROOT, ExperimentConfig, Settings, model_interface_hash, resolve_llm
 from debugmas.contracts.repository import RepoResult, RepoRunContext, RepoTask
@@ -37,6 +38,7 @@ DEBATE = ("mas_debate", "mas_debate_self_review")
 
 
 def _make_model(resolved: dict[str, Any], settings: Settings) -> LLMClient:
+    routing = resolved.get("provider_routing")
     return LLMClient(
         model=resolved["model"],
         base_url=resolved["base_url"],
@@ -46,6 +48,33 @@ def _make_model(resolved: dict[str, Any], settings: Settings) -> LLMClient:
         max_output_tokens=resolved["max_output_tokens"],
         reasoning=resolved["reasoning"],
         max_retries=0,
+        extra_body={"provider": routing} if routing else None,
+    )
+
+
+def _apply_openrouter_limits(cfg: ExperimentConfig, resolved: dict[str, Any]) -> None:
+    limits = cfg.llm.openrouter_limits
+    if limits is None:
+        return
+    endpoint = urlsplit(resolved["base_url"])
+    if (
+        endpoint.scheme != "https"
+        or endpoint.netloc != "openrouter.ai"
+        or endpoint.path.rstrip("/") != "/api/v1"
+        or endpoint.query
+        or endpoint.fragment
+    ):
+        raise ValueError("This price-limited configuration requires https://openrouter.ai/api/v1.")
+    resolved.update(
+        provider_routing={
+            "order": [limits.provider],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "max_price": {"prompt": limits.prompt, "completion": limits.completion, "request": 0},
+        },
+        price_input_per_1m=limits.prompt,
+        price_cached_input_per_1m=limits.prompt,
+        price_output_per_1m=limits.completion,
     )
 
 
@@ -358,6 +387,7 @@ def run(
     else:
         if not selected[0].llm.model:
             raise ValueError("Specify a versioned model in the repository experiment config.")
+        _apply_openrouter_limits(selected[0], resolved)
         prices = tuple(
             resolved[f"price_{key}_per_1m"] for key in ("input", "cached_input", "output")
         )

@@ -89,6 +89,12 @@ def model_interface_hash() -> str:
     return digest.hexdigest()[:12]
 
 
+class OpenRouterLimits(BaseModel):
+    provider: str = Field(min_length=1)
+    prompt: float = Field(gt=0, allow_inf_nan=False)
+    completion: float = Field(gt=0, allow_inf_nan=False)
+
+
 class LLMConfig(BaseModel):
     model: str | None = None  # None — из выбранного файла окружения
     temperature: float = 0.0
@@ -100,6 +106,7 @@ class LLMConfig(BaseModel):
     repeat_idx: int = 0
     fake: bool = False  # фейковая LLM (smoke / тесты)
     fake_script: str | None = None  # YAML со сценариями фейковой LLM
+    openrouter_limits: OpenRouterLimits | None = None  # Репозиторный платный запуск.
 
 
 class ExperimentConfig(BaseModel):
