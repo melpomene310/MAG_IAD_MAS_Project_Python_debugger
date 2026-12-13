@@ -41,7 +41,7 @@ make repo-fetch ARGS="--dataset swe-rebench-v2.1 --task-id ${TASK_ID} --repo ${R
 ```bash
 make repo-dev ARGS="--manifest data/repo-dev.json --check-only"
 make final BACKEND=repository ARGS="--manifest data/repo-controls.json --check-only --validated-out data/repo-candidates.json"
-make repo-select ARGS="--candidates data/repo-candidates.json --dev-manifest data/repo-dev.json --out data/repo-final.json --count 40"
+make repo-select ARGS="--candidates data/repo-candidates.json --dev-manifest data/repo-dev.json --out data/repo-final.json --count 8"
 ```
 
 `repo-select` принимает строки финальных источников в том же формате с `validated: true`, отбрасывает задачи с флагами качества и использует seed 42. Если доступен общий идентификатор исправления, заполните `fix_id` для проверки дублей. Публикуйте причины исключения в журнале отбора. Отобранные задачи должны быть воспроизводимы без сети при одинаковых ограничениях для сравниваемых решателей. Из режима dev недоступны финальные манифесты.
@@ -56,11 +56,19 @@ make repo-select ARGS="--candidates data/repo-candidates.json --dev-manifest dat
 
 Перед прогонами согласуйте стоимость и установите тарифы модели в выбранном профиле окружения. `--max-usd` обязателен для платного запуска. Оценка верхней границы перед каждой группой использует максимальный тариф и полный токенный лимит. При неизвестном фактическом расходе платформа резервирует расчётный максимум, а отчёт показывает число запросов с неизвестным usage.
 
+Профиль `configs/repo/experiment.yaml` задаёт путь к фиксированному манифесту `configs/repo/final-tasks.json`. Исходные образы закрепляются по digest, материалы задач — по коммиту источника. Протокол включает по 8 задач на датасет, один повтор на задачу и seed 42. Каждая конфигурация получает 16 эпизодов. Два базовых решателя дают 32 эпизода, четыре конфигурации MAS дают 64, полная матрица даёт 96. Один повтор ограничивает выводы об устойчивости к вариативности модели.
+
+Установите `OPENAI_API_KEY` в локальный `.env`. Конфигурация закрепляет OpenRouter, модель DeepSeek V4.1 Flash 1017, маршрут DeepInfra FP8 без перенаправления на другого провайдера, 30 вызовов и 300 000 токенов на эпизод. Один запрос может длиться до 90 секунд, один эпизод до 1 800 секунд. Файлы исходов сохраняются в `results/final/<тег>/`.
+
 ```bash
-make repo-dev PROFILE=openrouter ARGS="--manifest data/repo-dev.json --live --run-tag dev-pilot --max-usd ${DEV_BUDGET_USD} --solvers workflow single_agent"
-make final BACKEND=repository PROFILE=openrouter RUN_TAG=repo-v1 ARGS="--manifest data/repo-final.json --live --max-usd ${FINAL_BUDGET_USD}"
+make final BACKEND=repository ARGS="--check-only --fetch-missing --pull-images"
+make final BACKEND=repository RUN_TAG=baseline-final ARGS="--live --max-usd ${FINAL_BUDGET_USD} --solvers workflow single_agent"
+make final BACKEND=repository RUN_TAG=mas-final ARGS="--live --max-usd ${FINAL_BUDGET_USD} --solvers mas_blackboard mas_blackboard_no_reserve mas_debate mas_debate_self_review"
+make repo-report ARGS="--out results/final/combined results/final/baseline-final results/final/mas-final"
 ```
 
-Финальный запуск требует чистого дерева Git и всех шести зарегистрированных конфигураций. Он использует три повтора по умолчанию. Возобновление через `--resume-from` требует новый тег и совпадающий протокол. Для нового платного запуска указывайте общий потолок с учётом уже проведённых эпизодов. Предыдущий журнал и трассы сохраняются в каталоге старого тега.
+Для полного прогона опустите `--solvers`. Сравнивайте `protocol.manifest_sha256`, `protocol.model`, `protocol.repeats` и общие лимиты в `meta.json`. Коммит и отпечаток интерфейса фиксируют реализацию каждого запуска и могут различаться между ветками.
+
+Финальный запуск требует чистого дерева Git и регистрации выбранных конфигураций. Два варианта Debate выполняются одной группой для общей генерации кандидатов. Возобновление через `--resume-from` требует новый тег и совпадающий протокол. Для нового платного запуска указывайте общий потолок с учётом уже проведённых эпизодов. Предыдущий журнал и трассы сохраняются в каталоге старого тега.
 
 Оценщик проверяет первую и выбранную финальную версии в чистом контейнере. Отчёт сохраняет пары исходов по задаче и повтору, долю успехов, токены, время, стоимость и инфраструктурные ошибки отдельно для каждого источника. `summary.csv` подходит для отчёта, а `metrics.json` содержит парные сравнения. Публичные тесты служат обратной связью. Финальные оценки применимы к собственным зафиксированным подвыборкам и ограничениям.

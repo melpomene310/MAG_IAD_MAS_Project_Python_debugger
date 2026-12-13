@@ -302,8 +302,6 @@ def run(
     configs = {name: _solver_config(base, name) for name in solvers}
     for cfg in configs.values():
         make_repo_solver(cfg)
-    if final and tuple(solvers) != MATRIX:
-        raise ValueError("The final protocol requires all six configurations.")
     selected = list(configs.values())
     resolved = resolve_llm(selected[0], settings)
     if not selected[0].llm.model:
@@ -317,6 +315,11 @@ def run(
         "model_interface_hash": model_interface_hash(),
         "final": final,
         "repeats": repeats,
+        "tasks_per_dataset": {
+            name: sum(task.dataset == name for task in tasks)
+            for name in sorted({task.dataset for task in tasks})
+        },
+        "expected_episodes": len(tasks) * len(configs) * repeats,
         "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
         "configs": [cfg.model_dump() for cfg in selected],
         "model": resolved,
@@ -349,7 +352,8 @@ def run(
     completed = {_key(row) for row in rows}
     spent = sum(row["accounted_api_cost"] for row in rows)
     task_matrix = [(task, repeat) for task in tasks for repeat in range(repeats)]
-    rng = random.Random(42)
+    study = base.repository_study if final else None
+    rng = random.Random(study.seed if study else 42)
     rng.shuffle(task_matrix)
     paired = all(name in configs for name in DEBATE)
     groups = [(cfg,) for name, cfg in configs.items() if not paired or name not in DEBATE]

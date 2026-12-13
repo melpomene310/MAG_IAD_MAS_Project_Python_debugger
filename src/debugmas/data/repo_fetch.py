@@ -21,7 +21,12 @@ SOURCES = {
 }
 COMMON = ("task.toml", "instruction.md", "tests/test.sh", "tests/config.json")
 ARTIFACTS = {
-    PRO: ("tests/run_script.sh", "tests/parser.py", "tests/test_patch.patch", "solution/gold_patch.diff"),
+    PRO: (
+        "tests/run_script.sh",
+        "tests/parser.py",
+        "tests/test_patch.patch",
+        "solution/gold_patch.diff",
+    ),
     REBENCH: ("tests/grade.py", "tests/test.patch", "solution/gold.patch"),
 }
 _GHCR_REPO = "scaleapi/swe-bench_pro-v2"
@@ -67,35 +72,31 @@ def _pin_image(dataset: str, image: str) -> str:
 
 
 def fetch(
-    *, dataset: str, task_id: str, repo: str, revision: str, manifest: Path,
-    task_root: Path, confirmed_bug: bool, repo_dir: str | None = None,
+    *,
+    dataset: str,
+    task_id: str,
+    repo: str,
+    revision: str,
+    manifest: Path,
+    task_root: Path,
+    confirmed_bug: bool,
+    repo_dir: str | None = None,
 ) -> None:
-    if not re.fullmatch(r"[a-z0-9_.-]+", task_id) or task_id in {".", ".."}:
-        raise ValueError("Invalid benchmark task ID.")
-    if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError("Use an immutable 40-character source revision.")
+    target = _task_path(task_root, dataset, revision, task_id)
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("Use the original owner/repository identifier.")
     if manifest.exists():
         raise ValueError(f"The candidate manifest already exists: {manifest}")
-    source = f"{SOURCES[dataset].format(revision=revision)}/{task_id}"
-    target = task_root / dataset / revision / task_id
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.is_dir():
-        with TemporaryDirectory(prefix="fetch-", dir=target.parent) as tmp:
-            staging = Path(tmp) / task_id
-            for name in (*COMMON, *ARTIFACTS[dataset]):
-                out = staging / name
-                out.parent.mkdir(parents=True, exist_ok=True)
-                payload, _ = _download(f"{source}/{name}")
-                out.write_bytes(payload)
-            staging.rename(target)
+    _fetch_artifacts(target, dataset, revision, task_id)
     configuration = tomllib.loads((target / "task.toml").read_text())
     meta = configuration.get("metadata", {})
     if meta.get("repo") and meta["repo"].casefold() != repo.casefold():
         raise ValueError("The requested repository does not match the published task metadata.")
     row = {
-        "dataset": dataset, "repo": repo, "task_id": task_id, "revision": revision,
+        "dataset": dataset,
+        "repo": repo,
+        "task_id": task_id,
+        "revision": revision,
         "task_dir": os.path.relpath(target.resolve(), manifest.parent.resolve()),
         "image": _pin_image(dataset, configuration["environment"]["docker_image"]),
         "kind": "bug" if confirmed_bug else "unreviewed",
@@ -108,3 +109,50 @@ def fetch(
     with manifest.open("x", encoding="utf-8") as file:
         json.dump({"split": "test", "tasks": [row]}, file, indent=2)
         file.write("\n")
+
+
+def _task_path(task_root: Path, dataset: str, revision: str, task_id: str) -> Path:
+    if dataset not in SOURCES:
+        raise ValueError(f"Unknown published dataset: {dataset}")
+    if not re.fullmatch(r"[a-z0-9_.-]+", task_id) or task_id in {".", ".."}:
+        raise ValueError("Invalid benchmark task ID.")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Use an immutable 40-character source revision.")
+    return task_root / dataset / revision / task_id
+
+
+def _fetch_artifacts(target: Path, dataset: str, revision: str, task_id: str) -> None:
+    if target.is_dir():
+        return
+    source = f"{SOURCES[dataset].format(revision=revision)}/{task_id}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="fetch-", dir=target.parent) as tmp:
+        staging = Path(tmp) / task_id
+        for name in (*COMMON, *ARTIFACTS[dataset]):
+            out = staging / name
+            out.parent.mkdir(parents=True, exist_ok=True)
+            payload, _ = _download(f"{source}/{name}")
+            out.write_bytes(payload)
+        try:
+            staging.rename(target)
+        except OSError:
+            if not target.is_dir():
+                raise
+
+
+def materialize(manifest: Path, task_root: Path) -> None:
+    """Restore published artifacts at the paths recorded in a frozen manifest."""
+    payload = json.loads(manifest.read_text())
+    if payload["split"] != "test":
+        raise ValueError("Only frozen test tasks can be downloaded here.")
+    planned = []
+    for row in payload["tasks"]:
+        dataset, revision, task_id = row["dataset"], row["revision"], row["task_id"]
+        target = _task_path(task_root, dataset, revision, task_id)
+        if (manifest.parent / row["task_dir"]).resolve() != target.absolute():
+            raise ValueError(f"Unexpected artifact directory for {task_id}.")
+        if not _DIGEST.fullmatch(row["image"].rpartition("@")[2]):
+            raise ValueError(f"Missing pinned image digest for {task_id}.")
+        planned.append((target, dataset, revision, task_id))
+    for entry in planned:
+        _fetch_artifacts(*entry)

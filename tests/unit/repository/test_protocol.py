@@ -34,8 +34,8 @@ def test_select_validated_bugs_with_disjoint_repositories():
         assert [row["task_id"] for row in selected] == expected
 
 
-def test_repetitions_and_first_final_statuses(tmp_path):
-    row = {
+def _episode() -> dict:
+    return {
         "dataset": PRO,
         "task_id": "id",
         "solver": "workflow",
@@ -50,6 +50,10 @@ def test_repetitions_and_first_final_statuses(tmp_path):
         "unknown_api_requests": 0,
         "status": "submitted",
     }
+
+
+def test_repetitions_and_first_final_statuses(tmp_path):
+    row = _episode()
     journal = tmp_path / "journal.jsonl"
     _write_rows(journal, [row])
     _write_rows(journal, [{**row, "repeat_idx": 1}])
@@ -59,6 +63,54 @@ def test_repetitions_and_first_final_statuses(tmp_path):
     assert metrics["first_success"] == 1
     assert metrics["final_success"] == 0
     assert metrics["cost_per_success"] is None
+
+
+def test_combining_final_runs_requires_full_coverage_and_matching_protocol(tmp_path):
+    import hashlib
+
+    from debugmas.report.repo_report import combine_final_runs
+
+    manifest = json.dumps({"tasks": [{"dataset": PRO, "task_id": "id"}]})
+    digest = hashlib.sha256(manifest.encode()).hexdigest()
+
+    def write_run(solver, *, model="fixed", row=True):
+        path = tmp_path / solver
+        path.mkdir()
+        (path / "manifest.json").write_text(manifest)
+        config = {
+            "max_attempts": 3,
+            "max_steps": 30,
+            "max_tokens_per_task": 300000,
+            "task_timeout_s": 1800,
+        }
+        protocol = {
+            "final": True,
+            "manifest_sha256": digest,
+            "repeats": 1,
+            "model": model,
+            "configs": [{"solver": solver, **config}],
+            "commit": solver,
+        }
+        (path / "meta.json").write_text(json.dumps({"protocol": protocol}))
+        if row:
+            _write_rows(path / "journal.jsonl", [{**_episode(), "solver": solver}])
+        return path
+
+    workflow = write_run("workflow")
+    agent = write_run("single_agent")
+    out = tmp_path / "combined"
+    combine_final_runs([workflow, agent], out)
+    metrics = json.loads((out / "metrics.json").read_text())
+    assert {row["solver"] for row in metrics["summary"]} == {"workflow", "single_agent"}
+    assert metrics["comparisons"][0]["tasks"] == 1
+    with pytest.raises(ValueError, match="already included"):
+        combine_final_runs([workflow, workflow], tmp_path / "duplicate")
+    with pytest.raises(ValueError, match="model or episode limits differ"):
+        combine_final_runs(
+            [workflow, write_run("mas_debate", model="other")], tmp_path / "mismatch"
+        )
+    with pytest.raises(ValueError, match="Incomplete"):
+        combine_final_runs([workflow, write_run("mas_blackboard", row=False)], tmp_path / "partial")
 
 
 def test_live_final_manifest_requires_preflight(tmp_path):
@@ -113,6 +165,80 @@ def test_fetch_pinned_harbor_candidate_without_network(monkeypatch, tmp_path):
     assert task.reference is not None
     assert len(requests) == 7
     assert all("a" * 40 in url for url in requests)
+
+
+def test_restore_frozen_artifacts_without_resolving_the_image_again(monkeypatch, tmp_path):
+    from debugmas.data import repo_fetch
+
+    task_root = tmp_path / "artifacts"
+    revision = "a" * 40
+    task_id = "org__subproject-1"
+    relative = f"artifacts/{PRO}/{revision}/{task_id}"
+    row = {
+        "dataset": PRO,
+        "revision": revision,
+        "task_id": task_id,
+        "task_dir": relative,
+        "image": f"ghcr.io/example/image@sha256:{'b' * 64}",
+    }
+    manifest = tmp_path / "frozen.json"
+    manifest.write_text(json.dumps({"split": "test", "tasks": [row]}))
+    urls = []
+
+    def download(url, headers=None):
+        assert "raw.githubusercontent.com" in url
+        urls.append(url)
+        return b"fixture", None
+
+    monkeypatch.setattr(repo_fetch, "_download", download)
+    repo_fetch.materialize(manifest, task_root)
+    repo_fetch.materialize(manifest, task_root)
+    assert len(urls) == 8
+    assert (tmp_path / relative / "tests/test.sh").read_bytes() == b"fixture"
+    assert json.loads(manifest.read_text())["tasks"] == [row]
+
+
+def test_final_solver_groups_use_the_same_frozen_tasks(monkeypatch, tmp_path):
+    from argparse import ArgumentParser
+    from types import SimpleNamespace
+
+    from debugmas.experiment import repo_cli
+
+    manifest = tmp_path / "study.json"
+    manifest.write_text("{}")
+    config = tmp_path / "study.yaml"
+    config.write_text(
+        "repository_study:\n  manifest: study.json\n  tasks_per_dataset: 1\n  repeats: 1\n"
+    )
+    tasks = [SimpleNamespace(dataset=dataset) for dataset in (PRO, REBENCH)]
+    calls = []
+    monkeypatch.setattr(repo_cli, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(repo_cli, "read_manifest", lambda *_args, **_kwargs: tasks)
+
+    def run(actual_tasks, path, *_args, **kwargs):
+        calls.append((actual_tasks, path, kwargs["solvers"], kwargs["repeats"]))
+        return tmp_path
+
+    monkeypatch.setattr(repo_cli, "run", run)
+    parser = ArgumentParser()
+    parser.add_argument("--config")
+    repo_cli.add_run_options(parser, final=True)
+    flags = ["--config", str(config), "--live", "--run-tag", "frozen", "--max-usd", "2"]
+    for group in (repo_cli.MATRIX[:2], repo_cli.MATRIX[2:]):
+        assert (
+            repo_cli.run_command(parser.parse_args([*flags, "--solvers", *group]), final=True) == 0
+        )
+    assert calls == [
+        (tasks, manifest, repo_cli.MATRIX[:2], 1),
+        (tasks, manifest, repo_cli.MATRIX[2:], 1),
+    ]
+    for extra in (
+        ["--manifest", str(tmp_path / "other.json")],
+        ["--repeats", "3"],
+        ["--solvers", "mas_debate"],
+    ):
+        assert repo_cli.run_command(parser.parse_args([*flags, *extra]), final=True) == 2
+    assert len(calls) == 2
 
 
 def test_save_validation_relocates_task_path(tmp_path):

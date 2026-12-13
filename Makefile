@@ -28,7 +28,7 @@ TASK ?=
 ARGS ?=
 PILOT_ARGS ?=
 
-.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select run final report case lock
+.PHONY: build shell fetch-tests data split prepare-pilot30 run-pilot30 test test-targeted lint lint-targeted lint-check-targeted smoke repo-smoke repo-docker-smoke repo-trace-examples repo-dev repo-fetch repo-select repo-report run final report case lock
 
 build:
 	$(COMPOSE) build
@@ -93,6 +93,9 @@ repo-fetch:
 
 repo-select:
 	$(PY) repo-select $(ARGS)
+
+repo-report:
+	$(PY) repo-report $(ARGS)
 
 run:
 	$(PY) run --config $(CONFIG) --split $(SPLIT) $(ARGS)

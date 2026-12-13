@@ -6,48 +6,83 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
-from debugmas.config import load_experiment_config
+from debugmas.config import REPO_ROOT, load_experiment_config
 from debugmas.data import repo_fetch
-from debugmas.data.repo_tasks import read_manifest, select_final
+from debugmas.data.repo_tasks import FINAL_DATASETS, read_manifest, select_final
 from debugmas.eval.repo_grader import validate_task
-from debugmas.experiment.repo_runner import MATRIX, run
+from debugmas.experiment.repo_runner import DEBATE, MATRIX, run
 
 
 def add_run_options(parser, *, final: bool) -> None:
-    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=not final)
     parser.add_argument("--run-tag")
     parser.add_argument("--max-usd", type=float)
-    parser.add_argument("--repeats", type=int, default=3 if final else 1)
+    parser.add_argument("--repeats", type=int)
     parser.add_argument("--resume-from")
     parser.add_argument("--pull-images", action="store_true")
+    parser.add_argument("--pull-timeout-s", type=int, default=1800)
     parser.add_argument("--validated-out", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--live", action="store_true")
-    if not final:
+    if final:
+        parser.add_argument("--fetch-missing", action="store_true")
+    else:
         parser.add_argument("--config", required=True)
-        parser.add_argument(
-            "--solvers", nargs="+", choices=MATRIX, default=["workflow", "single_agent"]
-        )
+    parser.add_argument(
+        "--solvers", nargs="+", choices=MATRIX, default=MATRIX if final else MATRIX[:2]
+    )
 
 
 def run_command(args, *, final: bool) -> int:
     try:
+        config = load_experiment_config(args.config)
+        study = config.repository_study if final else None
+        fixed_manifest = REPO_ROOT / study.manifest if study else None
+        manifest = args.manifest or fixed_manifest
+        if manifest is None:
+            raise ValueError("Provide --manifest or configure repository_study.manifest.")
+        repeats = args.repeats if args.repeats is not None else (study.repeats if study else 1)
+        if study and args.live:
+            if manifest.resolve() != fixed_manifest.resolve():
+                raise ValueError("Use the manifest configured for the frozen study.")
+            if repeats != study.repeats:
+                raise ValueError(f"The frozen study uses {study.repeats} repeat(s).")
         if args.validated_out is not None and not args.check_only:
             raise ValueError("--validated-out requires --check-only.")
         if args.validated_out is not None and args.validated_out.exists():
             raise ValueError("The output validation manifest already exists.")
-        tasks = read_manifest(args.manifest, final=final, require_both=not args.check_only)
+        if final and args.fetch_missing:
+            if not args.check_only:
+                raise ValueError("--fetch-missing requires --check-only.")
+            repo_fetch.materialize(manifest, REPO_ROOT / "data" / "repo_harbor")
+        tasks = read_manifest(manifest, final=final, require_both=not args.check_only)
+        if study and args.live:
+            if Counter(task.dataset for task in tasks) != dict.fromkeys(
+                FINAL_DATASETS, study.tasks_per_dataset
+            ):
+                raise ValueError(
+                    f"The frozen study requires {study.tasks_per_dataset} tasks per dataset."
+                )
         if args.pull_images:
+            if args.pull_timeout_s < 1:
+                raise ValueError("The image pull timeout must be positive.")
             for image in sorted({task.spec.image for task in tasks}):
-                subprocess.run(("docker", "pull", image), check=True, timeout=600)
+                available = subprocess.run(
+                    ("docker", "image", "inspect", image), capture_output=True, timeout=30
+                )
+                if available.returncode:
+                    subprocess.run(
+                        ("docker", "pull", image), check=True, timeout=args.pull_timeout_s
+                    )
         if args.check_only:
             checks = [validate_task(task) for task in tasks]
             if args.validated_out is not None:
-                write_validation(args.manifest, args.validated_out, checks)
+                write_validation(manifest, args.validated_out, checks)
             print(
                 json.dumps(
                     checks, default=lambda obj: asdict(obj) if is_dataclass(obj) else str(obj)
@@ -56,15 +91,18 @@ def run_command(args, *, final: bool) -> int:
             return 0 if all(check["validated"] for check in checks) else 1
         if not (args.run_tag and args.max_usd is not None):
             raise ValueError("Provide --run-tag and --max-usd for a live run.")
+        selected = tuple(name for name in MATRIX if name in args.solvers)
+        if final and len(set(selected).intersection(DEBATE)) == 1:
+            raise ValueError("Run both Debate modes together to share the initial candidates.")
         out = run(
             tasks,
-            args.manifest,
-            load_experiment_config(args.config),
+            manifest,
+            config,
             final=final,
             run_tag=args.run_tag,
             max_usd=args.max_usd,
-            solvers=MATRIX if final else tuple(dict.fromkeys(args.solvers)),
-            repeats=args.repeats,
+            solvers=selected,
+            repeats=repeats,
             resume_from=args.resume_from,
         )
         print(f"Results: {out}")

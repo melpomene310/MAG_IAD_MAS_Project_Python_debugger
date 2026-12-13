@@ -1,12 +1,27 @@
 results_dir: results
+repository_study:
+  manifest: configs/repo/final-tasks.json
+  tasks_per_dataset: 8
+  repeats: 1
+  seed: 42
 max_attempts: 3
 max_steps: 30
 max_tokens_per_task: 300000
 task_timeout_s: 1800
 llm:
   model: deepseek/deepseek-v4.1-flash-1017
+  base_url: https://openrouter.ai/api/v1
   temperature: 0
   reasoning: {enabled: false}
   max_output_tokens: 16384
+  timeout_s: 90
   max_retries: 0
   cache_enabled: false
+  provider:
+    only: [deepinfra/fp8]
+    allow_fallbacks: false
+    require_parameters: true
+    max_price: {prompt: 0.098, completion: 0.294, request: 0}
+  price_input_per_1m: 0.098
+  price_cached_input_per_1m: 0.00294
+  price_output_per_1m: 0.294

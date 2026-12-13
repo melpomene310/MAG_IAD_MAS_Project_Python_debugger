@@ -182,6 +182,18 @@ def cmd_repo_final(args: argparse.Namespace) -> int:
     return run_command(args, final=True)
 
 
+def cmd_repo_report(args: argparse.Namespace) -> int:
+    from debugmas.report.repo_report import combine_final_runs
+
+    try:
+        combine_final_runs(args.runs, args.out)
+    except (ValueError, KeyError, OSError) as exc:
+        print(f"Repository report: {exc}", file=sys.stderr)
+        return 2
+    print(f"Repository report: {args.out}")
+    return 0
+
+
 def cmd_repo_fetch(args: argparse.Namespace) -> int:
     from debugmas.experiment.repo_cli import fetch_command
 
@@ -286,6 +298,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--config", required=True)
     add_run_options(s, final=True)
     s.set_defaults(func=cmd_repo_final)
+
+    s = sub.add_parser("repo-report", help="объединить завершённые группы финального прогона")
+    s.add_argument("--out", type=Path, required=True)
+    s.add_argument("runs", nargs="+", type=Path)
+    s.set_defaults(func=cmd_repo_report)
 
     from debugmas.data.repo_tasks import FINAL_DATASETS
 

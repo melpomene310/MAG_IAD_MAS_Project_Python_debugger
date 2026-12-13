@@ -6,6 +6,8 @@
 
 Запустите `make repo-smoke`, чтобы проверить общий интерфейс, инструменты редактирования и работу с фейковой моделью. Репозиторные Workflow и Single Agent доступны через `make repo-smoke SOLVER=workflow` и `make repo-smoke SOLVER=single_agent`. Workflow передаёт проверяющему diff и результаты проверок до и после изменения. [Команды и экспериментальный протокол](docs/repository-experiments.md) · [Задание разработчику MAS](docs/mas-handoff.md) · [Примеры трасс](examples/repository-traces/).
 
+Финальный протокол фиксирует по восемь проверенных задач из SWE-bench Pro V2 и SWE-rebench V2.1, один повтор и одну версию DeepSeek. Workflow, Single Agent и конфигурации MAS используют один манифест. [Воспроизведение финальных прогонов](docs/repository-experiments.md#запуск-эксперимента).
+
 ## Что мы делаем
 
 Берём небольшую программу на Python с ошибкой: решение задачи с соревнований AtCoder,

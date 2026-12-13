@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import random
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
 
-from debugmas.experiment.repo_runner import MATRIX
+from debugmas.experiment.repo_runner import MATRIX, _key, _read_rows
 
 
 def paired_bootstrap(left: dict[str, float], right: dict[str, float]) -> dict:
@@ -53,7 +54,7 @@ def summarize(rows: list[dict]) -> dict:
             }
         )
     comparisons = []
-    pairs = ((2, 1), (3, 1), (2, 0), (3, 0), (2, 4), (3, 5))
+    pairs = ((0, 1), (2, 1), (3, 1), (2, 0), (3, 0), (2, 4), (3, 5))
     for dataset in sorted({r["dataset"] for r in rows}):
         for a_idx, b_idx in pairs:
             a, b = MATRIX[a_idx], MATRIX[b_idx]
@@ -101,3 +102,47 @@ def save_report(rows: list[dict], out: Path) -> None:
             writer = csv.DictWriter(stream, fieldnames=list(report["summary"][0]))
             writer.writeheader()
             writer.writerows(report["summary"])
+
+
+def combine_final_runs(runs: list[Path], out: Path) -> None:
+    merged = {}
+    reference = None
+    origins = []
+    for path in runs:
+        metadata = json.loads((path / "meta.json").read_text())["protocol"]
+        manifest_bytes = (path / "manifest.json").read_bytes()
+        digest = hashlib.sha256(manifest_bytes).hexdigest()
+        if not metadata["final"] or digest != metadata["manifest_sha256"]:
+            raise ValueError(f"Invalid final manifest in {path}.")
+        manifest = json.loads(manifest_bytes)
+        configs = metadata["configs"]
+        shared_limits = {
+            tuple(
+                config[key]
+                for key in ("max_attempts", "max_steps", "max_tokens_per_task", "task_timeout_s")
+            )
+            for config in configs
+        }
+        signature = (digest, metadata["repeats"], metadata["model"], shared_limits)
+        if len(shared_limits) != 1 or (reference is not None and signature != reference):
+            raise ValueError(f"Manifest, model or episode limits differ in {path}.")
+        reference = signature
+        expected = {
+            (task["dataset"], task["task_id"], cfg["solver"], index)
+            for task in manifest["tasks"]
+            for cfg in configs
+            for index in range(metadata["repeats"])
+        }
+        rows = _read_rows(path / "journal.jsonl")
+        current = {_key(row): row for row in rows}
+        if len(current) != len(rows) or current.keys() != expected:
+            raise ValueError(f"Incomplete or duplicated episodes in {path}.")
+        if merged.keys() & current.keys():
+            raise ValueError(
+                f"The same configuration was already included from another run: {path}."
+            )
+        merged.update(current)
+        origins.append({"run": str(path), "commit": metadata["commit"]})
+    out.mkdir(parents=True, exist_ok=False)
+    save_report(list(merged.values()), out)
+    (out / "sources.json").write_text(json.dumps(origins, indent=2) + "\n")

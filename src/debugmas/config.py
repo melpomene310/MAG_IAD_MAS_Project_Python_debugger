@@ -92,6 +92,7 @@ def model_interface_hash() -> str:
 
 class LLMConfig(BaseModel):
     model: str | None = None  # None — из выбранного файла окружения
+    base_url: str | None = None
     temperature: float = 0.0
     max_output_tokens: int | None = None
     reasoning: dict[str, Any] | None = None  # OpenRouter: {"enabled": false} и т.п.
@@ -107,10 +108,18 @@ class LLMConfig(BaseModel):
     fake_script: str | None = None  # YAML со сценариями фейковой LLM
 
 
+class RepositoryStudy(BaseModel):
+    manifest: str
+    tasks_per_dataset: int = Field(ge=1)
+    repeats: int = Field(ge=1, le=20)
+    seed: int = 42
+
+
 class ExperimentConfig(BaseModel):
     """Всё, что относится к эксперименту. Коммитится в `configs/`."""
 
     solver: str = "workflow"
+    repository_study: RepositoryStudy | None = None
     data_dir: str = "data/processed"
     splits_dir: str = "splits"
     split_preset: str = "paper3"
@@ -203,7 +212,7 @@ def resolve_llm(cfg: ExperimentConfig, settings: Settings) -> dict[str, Any]:
         price_cached = settings.price_cached_input_per_1m
     return {
         "model": llm.model or settings.model,
-        "base_url": settings.openai_base_url,
+        "base_url": llm.base_url or settings.openai_base_url,
         "temperature": llm.temperature,
         "max_output_tokens": llm.max_output_tokens,
         "reasoning": llm.reasoning,
